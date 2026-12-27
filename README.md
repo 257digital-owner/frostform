@@ -146,18 +146,20 @@ Use the full path to `server/mcp-stdio.mjs`. The launcher loads the `tsx` and
 packages that `npm install` put in the clone, so the MCP client can start in any
 folder.
 
-Remote MCP client config (after you host the server):
+Remote MCP client config (hosted endpoint, ready to use):
 
 ```json
 {
   "mcpServers": {
     "frostform": {
       "type": "http",
-      "url": "https://YOUR-FROSTFORM-HOST/mcp"
+      "url": "https://frostform-api.onrender.com/mcp"
     }
   }
 }
 ```
+
+If you self-host, replace the URL with your own server.
 
 ### Hosting and settings
 
@@ -165,6 +167,7 @@ Remote MCP client config (after you host the server):
   One click creates a Blueprint from `render.yaml` on Render's free instance type.
   Or create a **New > Blueprint** in the Render Dashboard and pick the repo;
   `render.yaml` sets `npm ci`, `npm start` and the `/api/health` check.
+  Hosted endpoint: `https://frostform-api.onrender.com` (REST API and remote MCP).
 - **Docker**: `docker build -t frostform-api .` then
   `docker run -p 8787:8787 frostform-api`.
 

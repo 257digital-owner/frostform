@@ -30,7 +30,7 @@ const MCP_REMOTE_CONFIG = `{
   "mcpServers": {
     "frostform": {
       "type": "http",
-      "url": "https://YOUR-FROSTFORM-HOST/mcp"
+      "url": "${API_BASE}/mcp"
     }
   }
 }`;
@@ -272,8 +272,8 @@ export default function Agents() {
                   <li>
                     <strong>Point your agent at your server URL.</strong>
                     <span>
-                      Replace <code className="agents-inline">YOUR-FROSTFORM-HOST</code> with your domain. Some MCP clients
-                      call the transport <code className="agents-inline">streamable-http</code> or{' '}
+                      The hosted endpoint is pre-filled below. If you self-host, replace the URL with your own domain.
+                      Some MCP clients call the transport <code className="agents-inline">streamable-http</code> or{' '}
                       <code className="agents-inline">streamableHttp</code> instead of <code className="agents-inline">http</code>.
                     </span>
                     <CodeBlock id="remote-config" title="mcp config (JSON)" code={MCP_REMOTE_CONFIG} {...codeProps} />

@@ -34,6 +34,7 @@ jobs:
         run: npm run build
         env:
           VITE_BASE_PATH: /${{ github.event.repository.name }}/
+          VITE_API_URL: https://frostform-api.onrender.com
 
       - name: Add single-page fallback
         run: cp dist/index.html dist/404.html
