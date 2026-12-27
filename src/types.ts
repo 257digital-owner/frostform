@@ -12,7 +12,17 @@ export type ShapeFamily =
   | 'potion'
   | 'critter'
   | 'ship'
-  | 'tree';
+  | 'tree'
+  | 'relief';
+
+export interface ImageModelData {
+  cols: number;
+  rows: number;
+  /** True when the background was removed and only the subject silhouette is built. */
+  cutout: boolean;
+  /** Base64 of cols × rows cells with 4 bytes each: r, g, b and depth (0 = empty). */
+  cells: string;
+}
 
 export type ModelStyle = 'realistic' | 'clay' | 'lowpoly' | 'cute' | 'scifi';
 export type ModelDetail = 'high' | 'medium' | 'low';
@@ -32,6 +42,8 @@ export interface ModelSpec {
   createdAt: number;
   source: SourceType;
   imageDataUrl?: string;
+  /** Compact pixel grid built from an uploaded reference image for image-to-relief models. */
+  imageModel?: ImageModelData;
   generationMs?: number;
   /** Set when the model is a rigged Sprite character. */
   rig?: RigArchetype;

@@ -10,15 +10,13 @@ import { useApp } from '../context/AppContext';
 import type { ModelDetail, ModelSpec, ModelStats, ModelStyle, RigArchetype, ShadingMode, ShapeFamily } from '../types';
 import { FrostformLogo } from '../components/Brand';
 import { ModelViewer, type ViewerApi } from '../components/ModelViewer';
-import {
-  detectFamily, generateModelSpec, hashString,
-} from '../three/procedural';
+import { detectFamily, generateModelSpec } from '../three/procedural';
 import { exportModel, isExportFormat, slugify, type ExportFormat } from '../three/exportGlb';
 import { RIG_CLIP_INFO, RIG_JOINTS, detectArchetype, type RigClipName } from '../three/rig';
 import { WorkspacePanel, type GenMode } from './workspace/WorkspacePanel';
 import { WorkspaceHistory } from './workspace/WorkspaceHistory';
 import { SpriteModal } from './workspace/SpriteModal';
-import { isLikelyImage, readImageFile, type ImageInput } from './workspace/imagePalette';
+import { imageTitleFromName, isLikelyImage, readImageFile, type ImageInput } from './workspace/imagePalette';
 
 interface GenStep {
   at: number;
@@ -75,7 +73,6 @@ const SHADING_MODES: { id: ShadingMode; label: string; icon: ReactNode }[] = [
   { id: 'normals', label: 'Normals', icon: <Layers size={14} /> },
 ];
 
-const IMAGE_FAMILIES: ShapeFamily[] = ['relic', 'critter', 'mushroom', 'character', 'golem', 'tower', 'ship', 'tree'];
 const NUMBER = new Intl.NumberFormat('en-US');
 
 export default function Workspace() {
@@ -223,8 +220,8 @@ export default function Workspace() {
 
     let effectivePrompt = prompt.trim();
     if (mode === 'image' && !effectivePrompt && imageInput) {
-      const cleanName = imageInput.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ');
-      effectivePrompt = `A stylized collectible figure inspired by ${cleanName}`;
+      const cleanName = imageInput.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim() || 'uploaded image';
+      effectivePrompt = `A 3D relief built from ${cleanName}`;
     }
     if (!effectivePrompt) {
       showToast(mode === 'sprite' ? 'Describe your character first.' : 'Describe what you want to create first.', 'error');
@@ -234,12 +231,11 @@ export default function Workspace() {
     const jobMode = mode;
     const jobId = Date.now();
     let family: ShapeFamily = jobMode === 'sprite' ? 'character' : detectFamily(effectivePrompt);
-    if (
-      jobMode === 'image' && family === 'relic' && imageInput
-      && !/crystal|relic|gem|artifact|artefact/i.test(effectivePrompt)
-    ) {
-      const key = effectivePrompt + imageInput.name + imageInput.colors.join('');
-      family = IMAGE_FAMILIES[hashString(key) % IMAGE_FAMILIES.length];
+    let title: string | undefined;
+    if (jobMode === 'image' && imageInput) {
+      // The uploaded image drives the geometry: build a relief from its shape and colors.
+      family = 'relief';
+      title = imageTitleFromName(imageInput.name);
     }
 
     const steps = STEP_SETS[jobMode];
@@ -253,10 +249,12 @@ export default function Workspace() {
       source: jobMode === 'sprite' ? 'sprite' : jobMode === 'image' ? 'image' : jobMode === 'agent' ? 'agent' : 'text',
       style: effectiveStyle,
       family,
+      title,
       rig,
       detail,
       colors: jobMode === 'image' && imageInput ? imageInput.colors : undefined,
       imageDataUrl: jobMode === 'image' && imageInput ? imageInput.dataUrl : undefined,
+      imageModel: jobMode === 'image' && imageInput ? imageInput.model : undefined,
     });
     if (rig) {
       setAutoRotate(false);

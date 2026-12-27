@@ -95,7 +95,7 @@ export function WorkspaceHistory({
           {selectedModel.imageDataUrl && (
             <div className="ws-detail-ref">
               <img src={selectedModel.imageDataUrl} alt="Reference used for this model" />
-              <span>Reference image · palette applied</span>
+              <span>Reference image · shape and colors applied</span>
             </div>
           )}
 

@@ -44,13 +44,13 @@ export function ImageTo3DSection() {
             <span className="grad-text">3D models</span>
           </h2>
           <p className="section-lead">
-            Upload a reference image. Frostform reads its colors and turns your prompt into a real,
-            orbitable mesh you can inspect, export or refine.
+            Upload a reference image. Frostform reads its shape and colors and turns it into a
+            real, orbitable 3D relief you can inspect, export or refine.
           </p>
           <ul className="check-list">
             <li><Check size={15} /> Upload a photo, sketch or concept art</li>
-            <li><Check size={15} /> Lock the palette from your image&apos;s colors</li>
-            <li><Check size={15} /> Orbit, switch shading and export a real GLB file</li>
+            <li><Check size={15} /> Build a 3D relief from the image&apos;s shape and colors</li>
+            <li><Check size={15} /> Orbit, switch shading and export GLB, STL or 3MF</li>
           </ul>
           <div className="section__actions">
             <Link to="/workspace?mode=image" className="btn btn--lime">
@@ -86,7 +86,7 @@ export function ImageTo3DSection() {
                 </div>
                 <div className="mock-options">
                   <span><i /> Frostform Detail</span>
-                  <span><i /> Image palette</span>
+                  <span><i /> Image shape + palette</span>
                 </div>
                 <div className="mock-generate">
                   Generate <span>free</span>

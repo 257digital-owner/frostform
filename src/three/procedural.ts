@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { ModelDetail, ModelSpec, ModelStats, ModelStyle, RigArchetype, ShapeFamily, SourceType } from '../types';
+import type { ImageModelData, ModelDetail, ModelSpec, ModelStats, ModelStyle, RigArchetype, ShapeFamily, SourceType } from '../types';
 import { tint } from './core';
 import { creatureBuilders } from './creatures';
 import { techBuilders } from './tech';
@@ -9,6 +9,7 @@ import { sceneryBuilders } from './scenery';
 import { applySignatureDetails } from './details';
 import { buildRiggedCharacter } from './rigBuilder';
 import { makeRigClips } from './rig';
+import { buildImageRelief } from './imageRelief';
 
 type Builder = (spec: ModelSpec) => THREE.Group;
 type Palette = [string, string, string];
@@ -19,6 +20,7 @@ const BUILDERS = {
   ...worldBuilders,
   ...characterBuilders,
   ...sceneryBuilders,
+  relief: buildImageRelief,
 } as Record<ShapeFamily, Builder>;
 
 /* ------------------------------------------------------------------ */
@@ -87,6 +89,7 @@ const DEFAULT_PALETTES: Record<ShapeFamily, Palette[]> = {
   critter: [['#f4a04e', '#fff1d7', '#2a9d9a'], ['#f2ede5', '#b9c3d1', '#ff8fae'], ['#b67a4e', '#fff1d7', '#d9534f'], ['#ffd45c', '#fff4d6', '#4a8bd9']],
   ship: [['#f4ead2', '#7a4a2c', '#ffd166'], ['#e0524a', '#3b2a22', '#ffd166'], ['#d7ebf7', '#2f4f6b', '#ffcf6b']],
   tree: [['#4fae6b', '#7a5233', '#ffd166'], ['#e8794a', '#5c3a24', '#ffe27a'], ['#e79ac1', '#6a4433', '#fff1b8']],
+  relief: [['#27c8bf', '#0e6873', '#ffd36b'], ['#8e63e8', '#45288f', '#ffd36b'], ['#4aa8ff', '#194b9d', '#d9f4ff']],
 };
 
 function parseColors(prompt: string, family: ShapeFamily, seed: number): Palette {
@@ -162,6 +165,7 @@ const FALLBACK_PREFIXES: Record<ShapeFamily, string[]> = {
   critter: ['Mochi', 'Peach', 'Mochi', 'Bramble', 'Clover', 'Pip'],
   ship: ['Tide', 'Dread', 'Coral', 'Drift', 'Gale', 'Compass'],
   tree: ['Elder', 'Blossom', 'Whisper', 'Moss', 'Amber', 'Dew'],
+  relief: ['Image', 'Photo', 'Relief', 'Sketch', 'Snapshot', 'Canvas'],
 };
 
 function nounFor(prompt: string, family: ShapeFamily): string {
@@ -260,6 +264,8 @@ export interface GenerateOptions {
   family?: ShapeFamily;
   rig?: RigArchetype;
   imageDataUrl?: string;
+  imageModel?: ImageModelData;
+  title?: string;
   id?: string;
   generationMs?: number;
   seed?: number;
@@ -273,7 +279,7 @@ export function generateModelSpec(prompt: string, opts: GenerateOptions = {}): M
   const family = opts.family ?? detectFamily(cleaned);
   const colors = opts.colors ?? parseColors(cleaned, family, seed);
   const style = opts.style ?? detectStyle(cleaned, family);
-  const title = makeTitle(cleaned, family, baseSeed);
+  const title = opts.title ?? makeTitle(cleaned, family, baseSeed);
   return {
     id: opts.id ?? `model-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e6).toString(36)}`,
     title,
@@ -286,6 +292,7 @@ export function generateModelSpec(prompt: string, opts: GenerateOptions = {}): M
     createdAt: Date.now(),
     source: opts.source ?? 'text',
     imageDataUrl: opts.imageDataUrl,
+    imageModel: opts.imageModel,
     generationMs: opts.generationMs,
     rig: opts.rig,
     detail: opts.detail,

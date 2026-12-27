@@ -22,7 +22,7 @@ const SPRITE_PROMPTS = [
 
 const MODE_COPY: Record<GenMode, { title: string; badge: string; note: string }> = {
   text: { title: '3D Model', badge: 'Frostform Detail', note: 'Turn a prompt or image into a textured, export-ready 3D asset.' },
-  image: { title: '3D Model', badge: 'Frostform Detail', note: 'Turn a prompt or image into a textured, export-ready 3D asset.' },
+  image: { title: '3D Model', badge: 'Frostform Detail', note: 'Build a 3D relief from your image shape and colors, then export GLB, STL or 3MF.' },
   agent: { title: '3D Model', badge: 'Frostform Detail', note: 'Turn a prompt or image into a textured, export-ready 3D asset.' },
   sprite: { title: 'Sprite Studio', badge: 'Rig v1', note: 'Generate a rigged character with working arms and legs. Export sprite sheets and animated GLB.' },
 };
@@ -183,7 +183,7 @@ export function WorkspacePanel({
               <div className="ws-dropzone is-loading" role="status" aria-live="polite">
                 <span className="ws-dropzone__icon"><LoaderCircle size={20} className="ws-spin" /></span>
                 <strong>Reading image…</strong>
-                <small>Converting HEIC photos and extracting the palette</small>
+                <small>Converting HEIC photos and reading the image shape</small>
               </div>
             ) : imageInput ? (
               <div className="ws-upload-preview">
@@ -233,7 +233,7 @@ export function WorkspacePanel({
               >
                 <span className="ws-dropzone__icon"><Upload size={20} /></span>
                 <strong>Drop an image here, or click to upload</strong>
-                <small>Best results with one clear object on a simple background · max 20 MB</small>
+                <small>Your image shape and colors become the 3D model · max 20 MB</small>
                 <small className="ws-dropzone__hint">Tip: drop an image anywhere in Studio, or paste with Ctrl+V</small>
               </div>
             )}

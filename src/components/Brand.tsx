@@ -157,6 +157,13 @@ const FAMILY_GLYPH_PATHS: Record<ShapeFamily, React.ReactNode> = {
       <path d="M12 18v5M9.5 23h5" />
     </>
   ),
+  relief: (
+    <>
+      <rect x="3.5" y="4.5" width="17" height="16" rx="3" />
+      <path d="M5.5 16.5l4-4.5 3.2 3.4 2.3-2.4 3.5 3.5" />
+      <circle cx="15.8" cy="8.8" r="1.4" fill="currentColor" stroke="none" />
+    </>
+  ),
 };
 
 export function FamilyGlyph({

@@ -106,6 +106,9 @@ export function collectCadTriangles(root: THREE.Object3D): CadMeshData {
       const color = (mat as THREE.MeshStandardMaterial).color;
       return color && typeof color.getHexString === 'function' ? color.getHexString() : 'cccccc';
     });
+    const colorAttr = geo.getAttribute('color');
+    const useVertexColors = Boolean(colorAttr) && mats.some((mat) => Boolean((mat as THREE.MeshStandardMaterial).vertexColors));
+    const tmpColor = new THREE.Color();
 
     const matrix = mesh.matrixWorld;
     const flip = matrix.determinant() < 0;
@@ -128,7 +131,12 @@ export function collectCadTriangles(root: THREE.Object3D): CadMeshData {
         vb.x, vb.y, vb.z,
         vc.x, vc.y, vc.z,
       );
-      triangleColors.push(colorIdx(hexByMat[matOf[t]] ?? hexByMat[0] ?? 'cccccc'));
+      let triHex: string | undefined;
+      if (useVertexColors && colorAttr) {
+        tmpColor.setRGB(colorAttr.getX(i0), colorAttr.getY(i0), colorAttr.getZ(i0));
+        triHex = tmpColor.getHexString();
+      }
+      triangleColors.push(colorIdx(triHex ?? hexByMat[matOf[t]] ?? hexByMat[0] ?? 'cccccc'));
       triangleGroups.push(gi);
     }
   });

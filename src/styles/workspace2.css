@@ -1077,6 +1077,7 @@
 /* Family thumbnails for the newer generator families */
 .ws-thumb--ship { background: linear-gradient(135deg, #9be4f0, #1f5d82); color: #eefaff; }
 .ws-thumb--tree { background: linear-gradient(135deg, #b9ec8f, #2f6d3f); color: #f2ffee; }
+.ws-thumb--relief { background: linear-gradient(135deg, #ffd48a, #c45d7a 55%, #5a3d9c); color: #fff6ea; }
 
 /* Image upload: replaceable preview, loading state, global drop overlay */
 button.ws-upload-preview__img {

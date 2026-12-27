@@ -1,4 +1,5 @@
 import { Color } from 'three';
+import type { ImageModelData } from '../../types';
 
 export interface ImageInput {
   dataUrl: string;
@@ -7,11 +8,13 @@ export interface ImageInput {
   width: number;
   height: number;
   colors: [string, string, string];
+  model: ImageModelData;
 }
 
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
 const IMAGE_EXTENSION = /\.(png|jpe?g|jfif|webp|gif|bmp|avif|svg|heic|heif)$/i;
 const HEIC_EXTENSION = /\.(heic|heif)$/i;
+const IMAGE_GRID_MAX = 64;
 
 const EXTENSION_TYPES: Record<string, string> = {
   png: 'image/png',
@@ -202,6 +205,197 @@ function makePalette(pixels: Uint8ClampedArray): [string, string, string] {
   return [primary, secondary, accent];
 }
 
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+/**
+ * Turn the image into a small grid that drives the 3D relief model.
+ * Each cell stores its color and a depth value (0 = no geometry).
+ * Transparent images keep their alpha silhouette; flat-color backgrounds are removed.
+ */
+function analyzeImage(source: HTMLCanvasElement, width: number, height: number): ImageModelData {
+  const aspect = width / Math.max(1, height);
+  let cols: number;
+  let rows: number;
+  if (aspect >= 1) {
+    cols = IMAGE_GRID_MAX;
+    rows = Math.max(8, Math.round(IMAGE_GRID_MAX / aspect));
+  } else {
+    rows = IMAGE_GRID_MAX;
+    cols = Math.max(8, Math.round(IMAGE_GRID_MAX * aspect));
+  }
+
+  const work = document.createElement('canvas');
+  work.width = cols;
+  work.height = rows;
+  const ctx = work.getContext('2d', { willReadFrequently: true });
+  if (!ctx) throw new Error('Your browser could not process images.');
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(source, 0, 0, cols, rows);
+  const px = ctx.getImageData(0, 0, cols, rows).data;
+  const total = cols * rows;
+
+  let transparent = 0;
+  for (let i = 0; i < total; i++) {
+    if (px[i * 4 + 3] < 240) transparent += 1;
+  }
+  const hasAlpha = transparent > total * 0.02;
+
+  const mask = new Uint8Array(total);
+  let cutout = false;
+
+  if (hasAlpha) {
+    cutout = true;
+    for (let i = 0; i < total; i++) mask[i] = px[i * 4 + 3] >= 110 ? 1 : 0;
+  } else {
+    // Flood-fill the background from the border, stepping through smoothly changing colors.
+    // This handles flat white backdrops, soft gradients and studio renders alike.
+    const reached = new Uint8Array(total);
+    const queue = new Int32Array(total);
+    let head = 0;
+    let tail = 0;
+    const seed = (i: number) => {
+      if (reached[i]) return;
+      reached[i] = 1;
+      queue[tail++] = i;
+    };
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        if (r === 0 || c === 0 || r === rows - 1 || c === cols - 1) seed(r * cols + c);
+      }
+    }
+    const TOLERANCE = 24;
+    while (head < tail) {
+      const i = queue[head++];
+      const r = Math.floor(i / cols);
+      const c = i - r * cols;
+      const o = i * 4;
+      const pr = px[o];
+      const pg = px[o + 1];
+      const pb = px[o + 2];
+      const visit = (j: number) => {
+        if (reached[j]) return;
+        const q = j * 4;
+        if (Math.hypot(px[q] - pr, px[q + 1] - pg, px[q + 2] - pb) <= TOLERANCE) seed(j);
+      };
+      if (c > 0) visit(i - 1);
+      if (c < cols - 1) visit(i + 1);
+      if (r > 0) visit(i - cols);
+      if (r < rows - 1) visit(i + cols);
+    }
+
+    // Keep solid foreground islands and drop sparkles or stray pixels.
+    const visited = new Uint8Array(total);
+    const island = new Int32Array(total);
+    const keep = new Uint8Array(total);
+    const minIsland = Math.max(8, Math.round(total * 0.012));
+    let kept = 0;
+    for (let start = 0; start < total; start++) {
+      if (reached[start] || visited[start]) continue;
+      let h = 0;
+      let t = 0;
+      island[t++] = start;
+      visited[start] = 1;
+      while (h < t) {
+        const i = island[h++];
+        const r = Math.floor(i / cols);
+        const c = i - r * cols;
+        const tryAdd = (j: number) => {
+          if (!reached[j] && !visited[j]) {
+            visited[j] = 1;
+            island[t++] = j;
+          }
+        };
+        if (c > 0) tryAdd(i - 1);
+        if (c < cols - 1) tryAdd(i + 1);
+        if (r > 0) tryAdd(i - cols);
+        if (r < rows - 1) tryAdd(i + cols);
+      }
+      if (t >= minIsland) {
+        for (let k = 0; k < t; k++) keep[island[k]] = 1;
+        kept += t;
+      }
+    }
+    const fgRatio = kept / total;
+    if (fgRatio > 0.06 && fgRatio < 0.9) {
+      cutout = true;
+      mask.set(keep);
+    } else {
+      mask.fill(1);
+    }
+  }
+
+  let count = 0;
+  for (let i = 0; i < total; i++) count += mask[i];
+  if (count === 0) {
+    mask.fill(1);
+    cutout = false;
+  }
+
+  // Depth from brightness and saturation, then a light blur so photos become smooth reliefs.
+  const heights = new Float32Array(total);
+  for (let i = 0; i < total; i++) {
+    if (!mask[i]) continue;
+    const o = i * 4;
+    const r = px[o] / 255;
+    const g = px[o + 1] / 255;
+    const b = px[o + 2] / 255;
+    const max = Math.max(r, g, b);
+    const min = Math.min(r, g, b);
+    const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+    const sat = max > 0.001 ? (max - min) / max : 0;
+    heights[i] = 0.2 + 0.58 * lum + 0.22 * sat;
+  }
+  const blurred = new Float32Array(total);
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const i = r * cols + c;
+      if (!mask[i]) continue;
+      let sum = 0;
+      let weight = 0;
+      for (let dr = -1; dr <= 1; dr++) {
+        for (let dc = -1; dc <= 1; dc++) {
+          const rr = r + dr;
+          const cc = c + dc;
+          if (rr < 0 || cc < 0 || rr >= rows || cc >= cols) continue;
+          const j = rr * cols + cc;
+          if (!mask[j]) continue;
+          const w = dr === 0 && dc === 0 ? 2 : 1;
+          sum += heights[j] * w;
+          weight += w;
+        }
+      }
+      blurred[i] = weight ? sum / weight : heights[i];
+    }
+  }
+
+  const bytes = new Uint8Array(total * 4);
+  for (let i = 0; i < total; i++) {
+    if (!mask[i]) continue;
+    const o = i * 4;
+    bytes[o] = px[o];
+    bytes[o + 1] = px[o + 1];
+    bytes[o + 2] = px[o + 2];
+    bytes[o + 3] = Math.max(1, Math.min(255, Math.round(blurred[i] * 255)));
+  }
+
+  return { cols, rows, cutout, cells: bytesToBase64(bytes) };
+}
+
+export function imageTitleFromName(name: string): string {
+  const clean = name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!clean) return 'Image Relief';
+  const titled = clean.replace(/\b[a-z]/g, (ch) => ch.toUpperCase());
+  return /relief$/i.test(titled) ? titled : `${titled} Relief`;
+}
+
 export async function readImageFile(file: File): Promise<ImageInput> {
   if (file.size === 0) {
     throw new Error('That image file is empty.');
@@ -253,9 +447,11 @@ export async function readImageFile(file: File): Promise<ImageInput> {
   const sampleCtx = sample.getContext('2d', { willReadFrequently: true });
   if (!sampleCtx) throw new Error('Your browser could not process images.');
   let colors: [string, string, string];
+  let model: ImageModelData;
   try {
     sampleCtx.drawImage(canvas, 0, 0, 56, 56);
     colors = makePalette(sampleCtx.getImageData(0, 0, 56, 56).data);
+    model = analyzeImage(canvas, img.width, img.height);
   } catch {
     throw new Error('This image could not be processed. Try a PNG, JPG or WebP file.');
   }
@@ -267,6 +463,7 @@ export async function readImageFile(file: File): Promise<ImageInput> {
     width: img.width,
     height: img.height,
     colors,
+    model,
   };
 }
 
