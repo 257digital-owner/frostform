@@ -12,6 +12,8 @@ animation clips.
 Everything runs on your device. There is no server, no account requirement, no
 API key, and no paid plan.
 
+**Live app:** <https://257digital-owner.github.io/frostform/>
+
 ## Screenshots
 
 | Sprite Studio | Sample gallery |
@@ -73,6 +75,17 @@ npm run preview
 
 No environment variables, API keys or external services are needed.
 
+## Deployment
+
+The live app is published with GitHub Pages. Every push to `main` runs the
+workflow in `.github/workflows/deploy.yml`: it installs the locked
+dependencies, builds the app for the `/<repository-name>/` path, copies
+`index.html` to `404.html` so client-side routes work on reload, and deploys
+`dist/` to Pages.
+
+To publish a fork, open **Settings → Pages → Build and deployment** and set
+**Source** to **GitHub Actions**, then push to `main`.
+
 ## How it works
 
 Frostform does not call an AI service or a backend. The engine in `src/three`
@@ -98,6 +111,7 @@ browser; `localStorage` key: `frostform-v1`.
 
 ```text
 docs/                  screenshots used in this README
+.github/workflows/     GitHub Pages deploy workflow
 public/
   assets/              original artwork: hero pictures, engine renders, gallery art
   favicon.svg          Frostform mark
