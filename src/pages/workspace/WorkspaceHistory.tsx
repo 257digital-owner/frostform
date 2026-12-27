@@ -1,7 +1,9 @@
-import { ArrowUpRight, Check, Download, Images, LoaderCircle, PersonStanding, Trash2, X } from 'lucide-react';
+import { ArrowUpRight, Check, Copy, Download, Images, LoaderCircle, PersonStanding, Trash2, X } from 'lucide-react';
 import type { ModelSpec, ModelStats } from '../../types';
 import { FamilyGlyph } from '../../components/Brand';
+import { useApp } from '../../context/AppContext';
 import { RIG_CLIP_INFO, RIG_JOINTS } from '../../three/rig';
+import { slugify } from '../../three/exportGlb';
 
 interface WorkspaceHistoryProps {
   models: ModelSpec[];
@@ -31,6 +33,27 @@ function sourceLabel(model: ModelSpec): string {
 export function WorkspaceHistory({
   models, selectedId, selectedModel, stats, exporting, exportingFormat, open, onClose, onSelect, onDelete, onExport, onOpenSprites,
 }: WorkspaceHistoryProps) {
+  const { showToast } = useApp();
+  const godotFile = `res://${slugify(selectedModel.title)}.glb`;
+  const godotScript = `extends Node3D
+
+# Load the exported model when the scene starts (Godot 4.3 or newer).
+func _ready() -> void:
+\tvar gltf := GLTFDocument.new()
+\tvar state := GLTFState.new()
+\tif gltf.append_from_file("${godotFile}", state) == OK:
+\t\tadd_child(gltf.generate_scene(state))
+`;
+
+  const copyGodotScript = async () => {
+    try {
+      await navigator.clipboard.writeText(godotScript);
+      showToast(`Godot script copied. It loads ${godotFile} when the scene starts.`, 'success');
+    } catch {
+      showToast('Clipboard is blocked. Allow clipboard access, then try again.', 'error');
+    }
+  };
+
   return (
     <>
       {open && <button type="button" className="ws-history-scrim" aria-label="Close history" onClick={onClose} />}
@@ -152,6 +175,19 @@ export function WorkspaceHistory({
               <a href="https://cad.onshape.com/" target="_blank" rel="noreferrer">Onshape <ArrowUpRight size={11} /></a>
               <a href="https://www.freecad.org/" target="_blank" rel="noreferrer">FreeCAD <ArrowUpRight size={11} /></a>
             </div>
+          </div>
+          <div className="ws-godot">
+            <div className="ws-cad-links">
+              <span>Use in Godot</span>
+              <div>
+                <a href="https://godotengine.org/download/" target="_blank" rel="noreferrer">Get Godot <ArrowUpRight size={11} /></a>
+                <a href="https://docs.godotengine.org/en/stable/tutorials/assets_pipeline/importing_3d_scenes/import_configuration.html" target="_blank" rel="noreferrer">GLB import guide <ArrowUpRight size={11} /></a>
+              </div>
+            </div>
+            <button type="button" className="ws-godot__copy" onClick={copyGodotScript} title={`Copies a GDScript that loads ${godotFile}`}>
+              <Copy size={12} /> Copy Godot script
+            </button>
+            <p className="ws-cad-note">Export .GLB, then drop the file into your Godot project. Or paste the script on a Node3D (Godot 4.3 or newer) to load it by code.</p>
           </div>
         </div>
       </aside>
