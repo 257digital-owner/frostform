@@ -25,7 +25,7 @@ function publicAssets(base: string): Plugin {
 // The deploy workflow sets VITE_BASE_PATH; local dev and preview stay at /.
 const base = process.env.VITE_BASE_PATH || '/';
 
-export default defineConfig( {
+export default defineConfig({
   base,
   plugins: [publicAssets(base), react()],
   server: {
