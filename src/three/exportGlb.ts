@@ -2,6 +2,17 @@ import type { AnimationClip } from 'three';
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
 import type { ModelSpec } from '../types';
 import { buildModel, disposeModel } from './procedural';
+import { build3MF, buildBinarySTL, buildOBJ, collectCadTriangles } from './exportCad';
+
+export type ExportFormat = 'GLB' | 'STL' | 'OBJ' | '3MF';
+
+export const CAD_FORMATS: ExportFormat[] = ['STL', '3MF', 'OBJ'];
+
+const EXPORT_FORMATS: ExportFormat[] = ['GLB', 'STL', 'OBJ', '3MF'];
+
+export function isExportFormat(value: string): value is ExportFormat {
+  return (EXPORT_FORMATS as string[]).includes(value);
+}
 
 export function slugify(text: string): string {
   return text
@@ -10,23 +21,40 @@ export function slugify(text: string): string {
     .replace(/^-+|-+$/g, '') || 'frostform-model';
 }
 
-export async function exportModelToGLB(spec: ModelSpec): Promise<void> {
+function downloadBlob(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 2500);
+}
+
+export async function exportModel(spec: ModelSpec, format: ExportFormat): Promise<{ filename: string }> {
   const root = buildModel(spec);
   root.updateMatrixWorld(true);
-  const animations = (root.userData.animations as AnimationClip[] | undefined) ?? [];
-  const exporter = new GLTFExporter();
   try {
-    const result = (await exporter.parseAsync(root, { binary: true, onlyVisible: true, animations })) as ArrayBuffer;
-    const blob = new Blob([result], { type: 'model/gltf-binary' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${slugify(spec.title)}.glb`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 2500);
+    const filename = `${slugify(spec.title)}.${format.toLowerCase()}`;
+    if (format === 'GLB') {
+      const animations = (root.userData.animations as AnimationClip[] | undefined) ?? [];
+      const exporter = new GLTFExporter();
+      const result = (await exporter.parseAsync(root, { binary: true, onlyVisible: true, animations })) as ArrayBuffer;
+      downloadBlob(new Blob([result], { type: 'model/gltf-binary' }), filename);
+      return { filename };
+    }
+
+    const mesh = collectCadTriangles(root);
+    if (format === 'STL') downloadBlob(buildBinarySTL(mesh, spec.title), filename);
+    else if (format === 'OBJ') downloadBlob(buildOBJ(mesh, spec.title), filename);
+    else downloadBlob(build3MF(mesh, spec.title), filename);
+    return { filename };
   } finally {
     disposeModel(root);
   }
+}
+
+export async function exportModelToGLB(spec: ModelSpec): Promise<void> {
+  await exportModel(spec, 'GLB');
 }

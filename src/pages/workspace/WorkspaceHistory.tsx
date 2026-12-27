@@ -9,6 +9,7 @@ interface WorkspaceHistoryProps {
   selectedModel: ModelSpec;
   stats: ModelStats | null;
   exporting: boolean;
+  exportingFormat: string | null;
   open: boolean;
   onClose: () => void;
   onSelect: (id: string) => void;
@@ -28,7 +29,7 @@ function sourceLabel(model: ModelSpec): string {
 }
 
 export function WorkspaceHistory({
-  models, selectedId, selectedModel, stats, exporting, open, onClose, onSelect, onDelete, onExport, onOpenSprites,
+  models, selectedId, selectedModel, stats, exporting, exportingFormat, open, onClose, onSelect, onDelete, onExport, onOpenSprites,
 }: WorkspaceHistoryProps) {
   return (
     <>
@@ -131,14 +132,25 @@ export function WorkspaceHistory({
 
           <button type="button" className="ws-export-btn" onClick={() => onExport('GLB')} disabled={exporting}>
             {exporting ? <LoaderCircle size={17} className="spin" /> : <Download size={17} />}
-            {exporting ? 'Packing GLB…' : selectedModel.rig ? 'Download rigged .GLB' : 'Download .GLB'}
+            {exporting
+              ? `Packing ${exportingFormat ?? 'GLB'}…`
+              : selectedModel.rig ? 'Download rigged .GLB' : 'Download .GLB'}
           </button>
-          <div className="ws-detail-formats">
-            <span>Other formats</span>
+          <div className="ws-detail-formats ws-detail-formats--cad">
+            <span>CAD &amp; printing</span>
             <div>
-              {['FBX', 'OBJ', 'STL', '3MF'].map((format) => (
-                <button key={format} type="button" onClick={() => onExport(format)}>{format}</button>
+              {['STL', '3MF', 'OBJ'].map((format) => (
+                <button key={format} type="button" onClick={() => onExport(format)} disabled={exporting}>{format}</button>
               ))}
+            </div>
+          </div>
+          <p className="ws-cad-note">CAD files use millimeters, Z-up, base at 0, longest side 100 mm.</p>
+          <div className="ws-cad-links">
+            <span>Open in CAD</span>
+            <div>
+              <a href="https://www.tinkercad.com/dashboard" target="_blank" rel="noreferrer">Tinkercad <ArrowUpRight size={11} /></a>
+              <a href="https://cad.onshape.com/" target="_blank" rel="noreferrer">Onshape <ArrowUpRight size={11} /></a>
+              <a href="https://www.freecad.org/" target="_blank" rel="noreferrer">FreeCAD <ArrowUpRight size={11} /></a>
             </div>
           </div>
         </div>

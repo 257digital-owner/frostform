@@ -28,7 +28,7 @@ const SLIDES: {
     label: 'Print Preview',
     title: 'Models built for the print bed.',
     line1: 'Every shape starts as a closed 3D primitive, ready for your printing workflow.',
-    line2: 'Preview the parts, download a GLB, and refine wall thickness in Blender or your slicer.',
+    line2: 'Preview the parts, then export STL or 3MF for CAD and slicers, or a GLB for Blender and games.',
   },
   {
     id: 'games',
@@ -109,7 +109,7 @@ export function Hero() {
                 <ul>
                   <li><Check size={13} /> Closed primitives <b>Yes</b></li>
                   <li><Check size={13} /> Loose planes <b>None</b></li>
-                  <li><Check size={13} /> Export <b>GLB</b></li>
+                  <li><Check size={13} /> Export <b>GLB · STL · 3MF</b></li>
                 </ul>
               </div>
               <div className="hero-chip hero-chip--right hero-chip--split">

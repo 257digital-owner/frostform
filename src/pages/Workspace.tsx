@@ -13,7 +13,7 @@ import { ModelViewer, type ViewerApi } from '../components/ModelViewer';
 import {
   detectFamily, generateModelSpec, hashString,
 } from '../three/procedural';
-import { exportModelToGLB, slugify } from '../three/exportGlb';
+import { exportModel, isExportFormat, slugify, type ExportFormat } from '../three/exportGlb';
 import { RIG_CLIP_INFO, RIG_JOINTS, detectArchetype, type RigClipName } from '../three/rig';
 import { WorkspacePanel, type GenMode } from './workspace/WorkspacePanel';
 import { WorkspaceHistory } from './workspace/WorkspaceHistory';
@@ -106,6 +106,7 @@ export default function Workspace() {
   const [gen, setGen] = useState<GenState | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [exportingFormat, setExportingFormat] = useState<ExportFormat | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const [projectName, setProjectName] = useState('Untitled Project');
   const [rigType, setRigType] = useState<'auto' | RigArchetype>('auto');
@@ -301,18 +302,26 @@ export default function Workspace() {
 
   const handleExport = async (format: string) => {
     if (exporting) return;
-    if (format !== 'GLB') {
-      showToast(`${format} export is not enabled offline. Downloading GLB instead.`);
+    const upper = format.toUpperCase();
+    if (!isExportFormat(upper)) {
+      showToast(`${format} export is not available. Choose GLB, STL, OBJ or 3MF.`, 'error');
+      return;
     }
     setExporting(true);
+    setExportingFormat(upper);
     try {
-      await exportModelToGLB(selectedModel);
-      const extra = selectedModel.rig ? ' with rig and 6 clips' : '';
-      showToast(`Downloaded ${slugify(selectedModel.title)}.glb${extra}`, 'success');
+      const { filename } = await exportModel(selectedModel, upper);
+      if (upper === 'GLB') {
+        const extra = selectedModel.rig ? ' with rig and 6 clips' : '';
+        showToast(`Downloaded ${filename}${extra}`, 'success');
+      } else {
+        showToast(`Downloaded ${filename} (100 mm, Z-up) for CAD.`, 'success');
+      }
     } catch {
       showToast('Could not export this model. Try another one.', 'error');
     } finally {
       setExporting(false);
+      setExportingFormat(null);
     }
   };
 
@@ -688,6 +697,7 @@ export default function Workspace() {
           selectedModel={selectedModel}
           stats={stats}
           exporting={exporting}
+          exportingFormat={exportingFormat}
           open={historyOpen}
           onClose={() => setHistoryOpen(false)}
           onSelect={selectModel}

@@ -119,8 +119,8 @@ export function PrintingSection() {
             <h3>Built from solid parts</h3>
             <p>
               Every model is assembled from closed 3D shapes in your browser. Preview the mesh,
-              export a GLB, then open it in Blender to check wall thickness and save STL or 3MF
-              for your slicer.
+              then export STL, 3MF or OBJ in millimeters for your slicer or CAD tool, or a GLB
+              for Blender and game engines.
             </p>
           </article>
 
@@ -153,12 +153,12 @@ export function PrintingSection() {
             <span className="chip chip--dark">Next steps</span>
             <h3>Take it into your own tools</h3>
             <p>
-              Download a GLB and open it in any glTF-ready 3D program. Export STL or 3MF from
-              Blender when you are ready to slice. Frostform itself stays free and local.
+              Download a GLB for any glTF-ready 3D program. For CAD and slicers, export STL,
+              3MF or OBJ directly in millimeters. Frostform itself stays free and local.
             </p>
             <div className="slicer-card__formats">
-              <span>GLB</span><span>glTF 2.0</span><span>PNG sprites</span>
-              <i>STL + 3MF via Blender</i>
+              <span>GLB</span><span>STL</span><span>3MF</span><span>OBJ</span><span>PNG sprites</span>
+              <i>CAD-ready · millimeters · Z-up</i>
               <em>No upload needed · files stay on your device</em>
             </div>
           </div>
@@ -169,7 +169,7 @@ export function PrintingSection() {
                 type="button"
                 className={`slicer-tile slicer-tile--${tool.tone}`}
                 onClick={() => navigate('/workspace')}
-                title={`Export a GLB for ${tool.name}`}
+                title={`Export a CAD file for ${tool.name}`}
               >
                 <span className="slicer-tile__mark">{tool.mark}</span>
                 <span>{tool.name}</span>
@@ -394,7 +394,7 @@ export function GameDevSection() {
                 <button
                   key={name}
                   type="button"
-                  onClick={() => showToast(`${name} can open the exported GLB. FBX, OBJ and USDZ presets are not part of Frostform.`)}
+                  onClick={() => showToast(`${name} can open the exported GLB. CAD tools can open the STL, OBJ and 3MF files from the Studio.`)}
                 >
                   {name}
                 </button>
@@ -404,7 +404,7 @@ export function GameDevSection() {
           <div className="game-compat__block">
             <span className="game-compat__label">Export formats</span>
             <div className="game-compat__chips game-compat__chips--formats">
-              {['GLB', 'PNG sprites'].map((name) => <span key={name}>{name}</span>)}
+              {['GLB', 'STL', 'OBJ', '3MF', 'PNG sprites'].map((name) => <span key={name}>{name}</span>)}
             </div>
           </div>
         </div>
