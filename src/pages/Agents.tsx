@@ -17,8 +17,8 @@ npm install`;
 const MCP_LOCAL_CONFIG = `{
   "mcpServers": {
     "frostform": {
-      "command": "npx",
-      "args": ["tsx", "/absolute/path/to/frostform/server/mcp-stdio.ts"],
+      "command": "node",
+      "args": ["/absolute/path/to/frostform/server/mcp-stdio.mjs"],
       "env": {
         "FROSTFORM_OUTPUT_DIR": "/absolute/path/to/models"
       }
@@ -46,10 +46,12 @@ npm start
 
 const DEPLOY_RENDER = `# Push your fork to GitHub, then in Render:
 # New > Blueprint > pick the repo. render.yaml sets the build,
-# start command and /api/health check for you.
+# start command, free plan and /api/health check for you.
 #
 # Optional environment variables:
 # FROSTFORM_API_KEY=your-secret-key`;
+
+const RENDER_DEPLOY_URL = `https://render.com/deploy?repo=${REPO_URL}`;
 
 const DEPLOY_DOCKER = `docker build -t frostform-api .
 docker run -p 8787:8787 -e FROSTFORM_API_KEY=your-secret-key frostform-api`;
@@ -231,8 +233,10 @@ export default function Agents() {
                   <li>
                     <strong>Add Frostform to your MCP client config.</strong>
                     <span>
-                      Replace <code className="agents-inline">/absolute/path/to/frostform</code> with the folder
-                      you cloned. The optional <code className="agents-inline">FROSTFORM_OUTPUT_DIR</code> sets where
+                      Replace <code className="agents-inline">/absolute/path/to/frostform</code> with the full folder
+                      path of your clone. Keep the full path: the launcher uses the packages that{' '}
+                      <code className="agents-inline">npm install</code> put in the clone, so your MCP client can start in
+                      any folder. The optional <code className="agents-inline">FROSTFORM_OUTPUT_DIR</code> sets where
                       model files are saved (default: a <code className="agents-inline">frostform</code> folder in
                       your system temp folder).
                     </span>
@@ -373,7 +377,11 @@ export default function Agents() {
               <p>
                 The repo includes <code className="agents-inline">render.yaml</code>. Connect the repo in Render and
                 pick <strong>New &gt; Blueprint</strong>; the health check is <code className="agents-inline">/api/health</code>.
+                The Blueprint uses Render&apos;s free instance type.
               </p>
+              <a className="btn btn--outline" href={RENDER_DEPLOY_URL} target="_blank" rel="noreferrer">
+                Deploy to Render <ArrowUpRight size={15} />
+              </a>
               <CodeBlock id="deploy-render" title="render" code={DEPLOY_RENDER} {...codeProps} />
             </article>
             <article className="agents-card">

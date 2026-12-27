@@ -134,13 +134,17 @@ Local MCP client config (after `npm install` in your clone):
 {
   "mcpServers": {
     "frostform": {
-      "command": "npx",
-      "args": ["tsx", "/absolute/path/to/frostform/server/mcp-stdio.ts"],
+      "command": "node",
+      "args": ["/absolute/path/to/frostform/server/mcp-stdio.mjs"],
       "env": { "FROSTFORM_OUTPUT_DIR": "/absolute/path/to/models" }
     }
   }
 }
 ```
+
+Use the full path to `server/mcp-stdio.mjs`. The launcher loads the `tsx` and
+packages that `npm install` put in the clone, so the MCP client can start in any
+folder.
 
 Remote MCP client config (after you host the server):
 
@@ -157,8 +161,10 @@ Remote MCP client config (after you host the server):
 
 ### Hosting and settings
 
-- **Render**: push the repository and create a new Blueprint. `render.yaml`
-  sets the build command, `npm start` and the `/api/health` check.
+- **Render**: [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/257digital-owner/frostform)
+  One click creates a Blueprint from `render.yaml` on Render's free instance type.
+  Or create a **New > Blueprint** in the Render Dashboard and pick the repo;
+  `render.yaml` sets `npm ci`, `npm start` and the `/api/health` check.
 - **Docker**: `docker build -t frostform-api .` then
   `docker run -p 8787:8787 frostform-api`.
 
@@ -172,8 +178,8 @@ Remote MCP client config (after you host the server):
 | `FROSTFORM_OUTPUT_DIR` | system temp folder `frostform` | Local stdio MCP: folder for saved files. |
 
 Server code lives in `server/`: `engine.ts` (Node wrapper around `src/three`),
-`mcp.ts` (tool definitions), `mcp-stdio.ts` (local stdio entry) and `http.ts`
-(REST API plus remote MCP).
+`mcp.ts` (tool definitions), `mcp-stdio.ts` (local stdio entry), `mcp-stdio.mjs`
+(launcher for MCP client configs) and `http.ts` (REST API plus remote MCP).
 
 ## Deployment
 
