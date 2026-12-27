@@ -49,6 +49,8 @@ API key, and no paid plan.
   you can copy and use as a starting point.
 - **Local history**: models you generate are saved in your browser's local
   storage. The first launch includes a set of sample models.
+- **REST API and MCP server**: agents and scripts can build the same models
+  from a text prompt. See [API and MCP server](#api-and-mcp-server).
 
 ## Quick start
 
@@ -73,7 +75,104 @@ npm run preview
 `npm run build` runs the TypeScript check and then builds the site into `dist/`.
 `npm run preview` serves that build on port 3000.
 
-No environment variables, API keys or external services are needed.
+No environment variables, API keys or external services are needed for the
+studio.
+
+## API and MCP server
+
+The repository includes a small Node.js server that wraps the same procedural
+engine: a REST API and a [Model Context Protocol](https://modelcontextprotocol.io/)
+(MCP) server. Both are open source and use no AI service. Full setup steps are
+also on the **API & MCP** page of the site (`/agents`).
+
+```bash
+npm install
+npm start          # REST API + remote MCP on http://localhost:8787
+npm run mcp        # local MCP server on stdio (for agent clients)
+npm run api        # same as npm start
+```
+
+### REST API
+
+| Method | Path | Use |
+| --- | --- | --- |
+| `GET` | `/api/health` | Health check. Always open. |
+| `GET` | `/api/families` | Model types, example prompts, styles, engines and formats. |
+| `POST` | `/api/generate` | JSON body with `prompt` and optional `format`, `style`, `engine`, `detail`, `title`, `colors`, `seed`. |
+| `GET` | `/api/generate` | Same result with query parameters, handy as a direct file link. |
+| `GET` | `/api/openapi.json` | OpenAPI 3.1 description of the API. |
+| `POST` | `/mcp` | MCP Streamable HTTP endpoint for remote agents. |
+
+`format` is `json` (default: model details only), `glb`, `stl`, `obj` or `3mf`.
+Binary formats return the file with `Content-Disposition`. Example:
+
+```bash
+curl -s -X POST http://localhost:8787/api/generate \
+  -H "Content-Type: application/json" \
+  -d '{"prompt":"a golden retriever"}'
+
+curl -L "http://localhost:8787/api/generate?prompt=a%20golden%20retriever&format=glb" \
+  -o golden-retriever.glb
+```
+
+### MCP server
+
+Tools exposed by both the stdio and HTTP servers:
+
+- `frostform_generate_model`: build a model from a prompt and save it as GLB,
+  STL, OBJ or 3MF. Local stdio mode writes the file to disk; remote HTTP mode
+  returns a download link that works for 1 hour.
+- `frostform_preview_model`: return the title, family, style, colors and
+  triangle count without making a file.
+- `frostform_list_families`: list model types, example prompts, styles, engines
+  and formats.
+
+Local MCP client config (after `npm install` in your clone):
+
+```json
+{
+  "mcpServers": {
+    "frostform": {
+      "command": "npx",
+      "args": ["tsx", "/absolute/path/to/frostform/server/mcp-stdio.ts"],
+      "env": { "FROSTFORM_OUTPUT_DIR": "/absolute/path/to/models" }
+    }
+  }
+}
+```
+
+Remote MCP client config (after you host the server):
+
+```json
+{
+  "mcpServers": {
+    "frostform": {
+      "type": "http",
+      "url": "https://YOUR-FROSTFORM-HOST/mcp"
+    }
+  }
+}
+```
+
+### Hosting and settings
+
+- **Render**: push the repository and create a new Blueprint. `render.yaml`
+  sets the build command, `npm start` and the `/api/health` check.
+- **Docker**: `docker build -t frostform-api .` then
+  `docker run -p 8787:8787 frostform-api`.
+
+| Variable | Default | Use |
+| --- | --- | --- |
+| `PORT` | `8787` | HTTP port. |
+| `HOST` | `0.0.0.0` | Interface to listen on. |
+| `FROSTFORM_API_KEY` | not set | Optional. When set, `/api/*` and `/mcp` require `Authorization: Bearer <key>` or `X-API-Key: <key>`. |
+| `FROSTFORM_SITE_URL` | `https://257digital-owner.github.io/frostform` | Studio URL used in links returned to agents. |
+| `FROSTFORM_CORS_ORIGIN` | `*` | Browser origin allowed to call the API. |
+| `FROSTFORM_OUTPUT_DIR` | system temp folder `frostform` | Local stdio MCP: folder for saved files. |
+
+Server code lives in `server/`: `engine.ts` (Node wrapper around `src/three`),
+`mcp.ts` (tool definitions), `mcp-stdio.ts` (local stdio entry) and `http.ts`
+(REST API plus remote MCP).
 
 ## Deployment
 
@@ -123,11 +222,15 @@ src/
   pages/
     Home.tsx           landing page
     Discover.tsx       sample gallery with search, filters and detail dialog
+    Agents.tsx         API and MCP setup page
     Workspace.tsx      studio: 3D generation, preview, export, history, sprites
     home/              landing page sections
     workspace/         studio controls, sprite modal, history list
   styles/              plain CSS, one file per area
   three/               procedural engine, rigs, sprite renderer, GLB export
+server/                Node REST API and MCP server (stdio and HTTP)
+render.yaml            Render Blueprint for the API service
+Dockerfile             Container image for the API service
 ```
 
 ## Scripts
@@ -137,6 +240,9 @@ src/
 | `npm run dev` | Start the Vite dev server with hot reload on port 3000 |
 | `npm run build` | Type-check with `tsc --noEmit` and build to `dist/` |
 | `npm run preview` | Serve the production build on port 3000 |
+| `npm run api` | Start the REST API and remote MCP server on port 8787 |
+| `npm run mcp` | Start the local MCP server on stdio for agent clients |
+| `npm start` | Same as `npm run api` (used by Render and Docker) |
 
 ## Artwork and assets
 

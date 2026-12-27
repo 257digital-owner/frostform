@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: frostform-api
+    runtime: node
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: 22.12.0
+      # Optional: require Authorization: Bearer <key> or X-API-Key on /api/* and /mcp.
+      # - key: FROSTFORM_API_KEY
+      #   sync: false
+      # Optional: change the studio link inside generated summaries.
+      # - key: FROSTFORM_SITE_URL
+      #   value: https://257digital-owner.github.io/frostform

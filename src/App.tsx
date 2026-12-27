@@ -5,6 +5,7 @@ import { GlobalOverlays } from './components/Modals';
 import Home from './pages/Home';
 import Workspace from './pages/Workspace';
 import Discover from './pages/Discover';
+import Agents from './pages/Agents';
 
 function ScrollManager() {
   const { pathname, hash } = useLocation();
@@ -52,6 +53,7 @@ export default function App() {
         </Route>
         <Route element={<LightPageLayout />}>
           <Route path="/discover" element={<Discover />} />
+          <Route path="/agents" element={<Agents />} />
         </Route>
         <Route path="/workspace" element={<Workspace />} />
         <Route path="*" element={<Navigate to="/" replace />} />

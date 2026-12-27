@@ -387,6 +387,7 @@ export const FOOTER_GROUPS = [
       { label: 'Sprite sheets', to: '/workspace?mode=sprite' },
       { label: 'Animation clips', to: '/workspace?mode=sprite' },
       { label: 'Print checklist', to: '/#3d-printing' },
+      { label: 'API & MCP for agents', to: '/agents' },
     ],
   },
 ];

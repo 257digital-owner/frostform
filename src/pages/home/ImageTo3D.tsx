@@ -133,6 +133,9 @@ export function ImageTo3DSection() {
             <Link to="/discover" className="link-arrow link-arrow--light">
               Explore sample builds <ArrowUpRight size={15} />
             </Link>
+            <Link to="/agents" className="link-arrow link-arrow--light">
+              Agent setup: API &amp; MCP <ArrowUpRight size={15} />
+            </Link>
           </div>
         </div>
         <div className="mcp-terminal">
