@@ -164,6 +164,51 @@ const FAMILY_GLYPH_PATHS: Record<ShapeFamily, React.ReactNode> = {
       <circle cx="15.8" cy="8.8" r="1.4" fill="currentColor" stroke="none" />
     </>
   ),
+  food: (
+    <>
+      <path d="M5 13c0-4 3-7 7-7s7 3 7 7H5z" />
+      <path d="M6 13v5c0 1.7 2.7 3 6 3s6-1.3 6-3v-5" />
+      <path d="M8 13c0 1.7 1.8 3 4 3s4-1.3 4-3" />
+      <path d="M12 6V3" />
+    </>
+  ),
+  plant: (
+    <>
+      <path d="M12 21V11" />
+      <path d="M12 12c-4 0-6-2-6-5 3 0 6 1 6 5zM12 12c4 0 6-2 6-5-3 0-6 1-6 5z" />
+      <circle cx="12" cy="6.5" r="3" />
+      <path d="M8 21h8l-1-4H9l-1 4z" />
+    </>
+  ),
+  aquatic: (
+    <>
+      <path d="M3 13c2-4 5-6 8-6 3 0 5 2 7 6-2 4-4 6-7 6-3 0-6-2-8-6z" />
+      <path d="M18 13l4-4v8l-4-4z" />
+      <path d="M9 8v10" />
+      <circle cx="7.5" cy="12" r="1" fill="currentColor" stroke="none" />
+    </>
+  ),
+  object: (
+    <>
+      <path d="M7 4h10l4 9H3l4-9z" />
+      <path d="M12 13v7M8 21h8" />
+      <path d="M9 8h6" />
+    </>
+  ),
+  train: (
+    <>
+      <rect x="4" y="6" width="11" height="9" rx="2" />
+      <path d="M15 9h3l3 4v2h-6" />
+      <path d="M3 17h18M8 9h3v3H8z" />
+      <circle cx="8" cy="19.5" r="1.6" />
+      <circle cx="16.5" cy="19.5" r="1.6" />
+    </>
+  ),
+  plane: (
+    <>
+      <path d="M12 3c1.5 2 2 5 2 8l7 4v2l-7-2-2 5 2 2-1 1-2-2-2 2-1-1 2-2-2-5-7 2v-2l7-4c0-3 .5-6 2-8z" />
+    </>
+  ),
 };
 
 export function FamilyGlyph({

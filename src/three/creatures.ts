@@ -249,7 +249,8 @@ export const buildCritter: Builder = (spec) => {
   const kind = /bunny|rabbit|hare/.test(p) ? 'bunny'
     : /bear|panda|teddy/.test(p) ? 'bear'
       : /fox/.test(p) ? 'fox'
-        : /penguin|bird|owl|chick/.test(p) ? 'bird' : 'cat';
+        : /dog|puppy|retriever|labrador|poodle|husky|corgi|beagle|terrier|bulldog|shepherd/.test(p) ? 'dog'
+        : /penguin|bird|owl|chick|duck/.test(p) ? 'bird' : 'cat';
   const furColor = spec.colors[0];
   const bellyColor = isDark(spec.colors[1]) ? '#fff1d7' : spec.colors[1];
   const scarfColor = isDark(spec.colors[2]) || !isDark(spec.colors[1]) ? spec.colors[2] : spec.colors[1];
@@ -319,6 +320,12 @@ export const buildCritter: Builder = (spec) => {
     for (const sgn of [-1, 1]) {
       put(head, sphereGeo(0.22, 18, 14), fur, [sgn * 0.44, 0.44, -0.02]);
       put(head, sphereGeo(0.12, 14, 10), belly, [sgn * 0.44, 0.44, 0.15]);
+    }
+  } else if (kind === 'dog') {
+    // Floppy ears hang down the sides of the head
+    for (const sgn of [-1, 1]) {
+      put(head, sphereGeo(0.24, 18, 14), fur, [sgn * 0.56, 0.18, 0.02], [0.05, 0, sgn * 0.28], [0.55, 1.25, 0.85]);
+      put(head, sphereGeo(0.13, 14, 10), pink, [sgn * 0.57, 0.1, 0.14], [0.05, 0, sgn * 0.28], [0.5, 1.1, 0.6]);
     }
   } else {
     for (const sgn of [-1, 1]) {

@@ -6,6 +6,7 @@ import { techBuilders } from './tech';
 import { worldBuilders } from './world';
 import { characterBuilders } from './characters';
 import { sceneryBuilders } from './scenery';
+import { objectBuilders } from './objects';
 import { applySignatureDetails } from './details';
 import { buildRiggedCharacter } from './rigBuilder';
 import { makeRigClips } from './rig';
@@ -20,6 +21,7 @@ const BUILDERS = {
   ...worldBuilders,
   ...characterBuilders,
   ...sceneryBuilders,
+  ...objectBuilders,
   relief: buildImageRelief,
 } as Record<ShapeFamily, Builder>;
 
@@ -42,14 +44,20 @@ export function detectFamily(raw: string): ShapeFamily {
   if (/(robot|mech|droid|android|cyborg|astronaut|\bbot\b|automaton|sentinel)/.test(p)) return 'robot';
   if (/(rocket|spaceship|spacecraft|starship|shuttle|space ship|missile|\bufo\b|flying saucer)/.test(p)) return 'rocket';
   if (/(sailboat|sail boat|pirate ship|sailing ship|galleon|frigate|schooner|yacht|\bboat\b|vessel|\bship\b|\bark\b|ferry|steamboat|dinghy|clipper)/.test(p)) return 'ship';
+  if (/\b(train|locomotive|steam engine|railway|railroad|tram|subway)\b/.test(p)) return 'train';
+  if (/\b(airplane|aeroplane|aircraft|plane|jet|airliner|biplane|glider)\b/.test(p)) return 'plane';
   if (/(\btree\b|oak|pine|conifer|spruce|willow|bonsai|palm|maple|sakura|redwood|baobab|cypress)/.test(p)) return 'tree';
   if (/(sword|blade|dagger|katana|knife|axe|halberd|weapon|scythe|spear|lance|mace|\bhammer\b|rapier|scimitar|excalibur)/.test(p)) return 'blade';
   if (/(mushroom|toadstool|fungus|truffle|mycelium)/.test(p)) return 'mushroom';
   if (/(potion|bottle|elixir|flask|tonic|vial|brew|cauldron)/.test(p)) return 'potion';
+  if (/(cake|cupcake|pancake|burger|hamburger|cheeseburger|pizza|donut|doughnut|hot ?dog|sandwich|cookie|bread|pretzel|muffin|\bpie\b|quiche|tart|taco|sushi|ice cream|sundae|candy|chocolate|popcorn)/.test(p)) return 'food';
+  if (/(flower|rose|tulip|sunflower|daisy|cactus|succulent|orchid|lily|lotus|lavender|houseplant|house plant|\bplant\b|bouquet)/.test(p)) return 'plant';
+  if (/(\w*fish|koi|shark|whale|dolphin|octopus|squid|seahorse|crab|lobster|turtle|stingray|manta|narwhal|orca)/.test(p)) return 'aquatic';
   if (/(castle|tower|palace|lighthouse|temple|citadel|chapel|cottage|house|cabin|hut|\bshop\b|building|shrine|fortress|windmill|observatory|pyramid|treehouse|clock ?tower|barn|gatehouse)/.test(p)) return 'tower';
   if (/(\bcar\b|\btruck\b|vehicle|buggy|rover|racer|race car|\btank\b|\bvan\b|\bbike\b|motorcycle|jeep|pickup|tractor|\btrain\b|locomotive|\bbus\b|kart)/.test(p)) return 'vehicle';
   if (/(wizard|mage|sorcer|witch|sage|knight|paladin|warrior|hero|character|girl|boy|elf|ranger|adventurer|prince|princess|king|queen|santa|fighter|person|human|warlock|ninja|samurai|pirate|viking|bard|monk|druid|chef|explorer|outlaw|cowboy)/.test(p)) return 'character';
-  if (/(cat|kitten|dog|puppy|fox|bunny|rabbit|hare|bear|panda|pet|animal|owl|penguin|hamster|mouse|creature|critter|monster|bird|chick|reindeer|snowman|frog|toad|duck|hedgehog|squirrel|raccoon|deer|wolf|turtle|alpaca|llama|sloth|koala|otter|seal|dolphin|whale|elephant|lion|tiger|monkey|bee|butterfly)/.test(p)) return 'critter';
+  if (/(cat|kitten|dog|puppy|retriever|labrador|poodle|husky|corgi|beagle|terrier|bulldog|shepherd|fox|bunny|rabbit|hare|bear|panda|pet|animal|owl|penguin|hamster|mouse|creature|critter|monster|bird|chick|reindeer|frog|toad|duck|hedgehog|squirrel|raccoon|deer|wolf|alpaca|llama|sloth|koala|otter|seal|elephant|lion|tiger|monkey|bee|butterfly)/.test(p)) return 'critter';
+  if (/\b(snowman|snow man|lamp|lantern|laptop|computer|monitor|pc|keyboard|mug|cup|coffee|tea|teapot|gift|present|apple|orange|pear|peach|lemon|cherry|strawberry|fruit|heart|book|notebook|journal|diary|chair|armchair|stool|bench|table|desk|ball|basketball|football|soccer|baseball|tennis|volleyball)\b/.test(p)) return 'object';
   return 'relic';
 }
 
@@ -90,6 +98,12 @@ const DEFAULT_PALETTES: Record<ShapeFamily, Palette[]> = {
   ship: [['#f4ead2', '#7a4a2c', '#ffd166'], ['#e0524a', '#3b2a22', '#ffd166'], ['#d7ebf7', '#2f4f6b', '#ffcf6b']],
   tree: [['#4fae6b', '#7a5233', '#ffd166'], ['#e8794a', '#5c3a24', '#ffe27a'], ['#e79ac1', '#6a4433', '#fff1b8']],
   relief: [['#27c8bf', '#0e6873', '#ffd36b'], ['#8e63e8', '#45288f', '#ffd36b'], ['#4aa8ff', '#194b9d', '#d9f4ff']],
+  food: [['#ff8fb1', '#fff1d6', '#ffd166'], ['#f2b33d', '#8f5518', '#fff1b8'], ['#e65b4a', '#fff0d2', '#ffd166'], ['#8a5a3c', '#fff1d6', '#ff7b6b']],
+  plant: [['#ff86ab', '#b9714a', '#ffd166'], ['#ffd166', '#b9714a', '#8f5518'], ['#e8523f', '#b9714a', '#ffd166'], ['#c58cf0', '#b9714a', '#ffe6a3']],
+  aquatic: [['#f28a3a', '#fff1d6', '#2d9cc4'], ['#4aa8ff', '#194b9d', '#d9f4ff'], ['#f2b33d', '#8f5518', '#2d9cc4'], ['#ff86ab', '#fff1d6', '#2d9cc4']],
+  object: [['#e8523f', '#86251d', '#ffd166'], ['#4aa8ff', '#194b9d', '#ffd166'], ['#4fae6b', '#215d3e', '#ffd166'], ['#8e63e8', '#45288f', '#ffd36b']],
+  train: [['#e8523f', '#2f3b42', '#ffd166'], ['#3f76e8', '#2a3270', '#ffd35c'], ['#3f9a6d', '#3d2c22', '#ffd35c']],
+  plane: [['#f3efe3', '#e8523f', '#4aa8ff'], ['#e8523f', '#f3efe3', '#ffd166'], ['#4aa8ff', '#194b9d', '#ffd166']],
 };
 
 function parseColors(prompt: string, family: ShapeFamily, seed: number): Palette {
@@ -108,6 +122,16 @@ function parseColors(prompt: string, family: ShapeFamily, seed: number): Palette
     return [primary, tint(primary, -0.22), hits[0]?.color[2] ?? tint(primary, 0.28)];
   }
   if (hits.length === 0) {
+    if (family === 'critter') {
+      if (/panda/.test(p)) return ['#2f3138', '#f4f6f8', '#58b368'];
+      if (/penguin/.test(p)) return ['#2b2e38', '#f4f6f8', '#ffb347'];
+      if (/fox/.test(p)) return ['#f28a3a', '#fff1d6', '#3f7a4a'];
+      if (/corgi/.test(p)) return ['#f2a04e', '#fff1d6', '#3f76e8'];
+      if (/husky|shepherd/.test(p)) return ['#8a94a6', '#f4f6f8', '#3f76e8'];
+      if (/labrador|retriever|dog|puppy/.test(p)) return ['#d9a05b', '#fff1d6', '#2a9d9a'];
+      if (/bunny|rabbit/.test(p)) return ['#f4ede4', '#fff8f0', '#ff8fae'];
+      if (/frog|toad/.test(p)) return ['#6fbf62', '#d8f0a8', '#2a9d9a'];
+    }
     const options = DEFAULT_PALETTES[family];
     return options[seed % options.length];
   }
@@ -166,6 +190,12 @@ const FALLBACK_PREFIXES: Record<ShapeFamily, string[]> = {
   ship: ['Tide', 'Dread', 'Coral', 'Drift', 'Gale', 'Compass'],
   tree: ['Elder', 'Blossom', 'Whisper', 'Moss', 'Amber', 'Dew'],
   relief: ['Image', 'Photo', 'Relief', 'Sketch', 'Snapshot', 'Canvas'],
+  food: ['Sweet', 'Sugar', 'Berry', 'Honey', 'Frosted', 'Toasty'],
+  plant: ['Dew', 'Petal', 'Meadow', 'Sunny', 'Garden', 'Blossom'],
+  aquatic: ['Coral', 'Tide', 'Splash', 'Pearl', 'Reef', 'Bubble'],
+  object: ['Cozy', 'Tiny', 'Handy', 'Clever', 'Bright', 'Lucky'],
+  train: ['Steam', 'Rails', 'Express', 'Puffing', 'Iron', 'Night'],
+  plane: ['Sky', 'Cloud', 'Wing', 'Jetstream', 'High', 'Sunny'],
 };
 
 function nounFor(prompt: string, family: ShapeFamily): string {
@@ -173,23 +203,46 @@ function nounFor(prompt: string, family: ShapeFamily): string {
   switch (family) {
     case 'critter':
       if (/bunny|rabbit|hare/.test(p)) return 'Bunny';
-      if (/bear|panda/.test(p)) return 'Bear';
+      if (/panda/.test(p)) return 'Panda';
+      if (/bear|teddy/.test(p)) return 'Bear';
       if (/fox/.test(p)) return 'Fox';
-      if (/penguin|bird|owl|chick/.test(p)) return 'Bird';
-      if (/dog|puppy/.test(p)) return 'Puppy';
+      if (/retriever/.test(p)) return 'Retriever';
+      if (/penguin/.test(p)) return 'Penguin';
+      if (/owl/.test(p)) return 'Owl';
+      if (/bird|chick/.test(p)) return 'Bird';
+      if (/dog|puppy|labrador|poodle|husky|corgi|beagle|terrier|bulldog|shepherd/.test(p)) return 'Puppy';
       if (/frog|toad/.test(p)) return 'Frog';
       if (/duck/.test(p)) return 'Duck';
       if (/hedgehog/.test(p)) return 'Hedgehog';
       if (/squirrel/.test(p)) return 'Squirrel';
+      if (/raccoon/.test(p)) return 'Raccoon';
       if (/wolf/.test(p)) return 'Wolf';
       if (/deer|reindeer/.test(p)) return 'Deer';
       if (/turtle/.test(p)) return 'Turtle';
+      if (/alpaca|llama/.test(p)) return 'Llama';
+      if (/sloth/.test(p)) return 'Sloth';
+      if (/koala/.test(p)) return 'Koala';
+      if (/otter/.test(p)) return 'Otter';
+      if (/seal/.test(p)) return 'Seal';
+      if (/elephant/.test(p)) return 'Elephant';
+      if (/lion/.test(p)) return 'Lion';
+      if (/tiger/.test(p)) return 'Tiger';
+      if (/monkey/.test(p)) return 'Monkey';
+      if (/hamster/.test(p)) return 'Hamster';
+      if (/mouse/.test(p)) return 'Mouse';
+      if (/bee/.test(p)) return 'Bee';
+      if (/butterfly/.test(p)) return 'Butterfly';
       return 'Cat';
     case 'character':
       if (/robot|mech|bot|droid|android|cyborg/.test(p)) return 'Bot';
       if (/santa|claus/.test(p)) return 'Santa';
       if (/wizard|mage|sorcer|witch|sage|warlock/.test(p)) return 'Wizard';
       if (/knight|paladin|warrior/.test(p)) return 'Knight';
+      if (/princess/.test(p)) return 'Princess';
+      if (/prince/.test(p)) return 'Prince';
+      if (/queen/.test(p)) return 'Queen';
+      if (/king/.test(p)) return 'King';
+      if (/chef/.test(p)) return 'Chef';
       if (/elf|ranger|archer/.test(p)) return 'Ranger';
       if (/ninja/.test(p)) return 'Ninja';
       if (/samurai/.test(p)) return 'Samurai';
@@ -232,7 +285,75 @@ function nounFor(prompt: string, family: ShapeFamily): string {
       if (/oak/.test(p)) return 'Oak';
       if (/maple/.test(p)) return 'Maple';
       return 'Tree';
+    case 'food':
+      if (/pizza/.test(p)) return 'Pizza';
+      if (/burger|hamburger|cheeseburger/.test(p)) return 'Burger';
+      if (/sandwich/.test(p)) return 'Sandwich';
+      if (/donut|doughnut/.test(p)) return 'Donut';
+      if (/cupcake/.test(p)) return 'Cupcake';
+      if (/cookie/.test(p)) return 'Cookie';
+      if (/\bpie\b|quiche|tart/.test(p)) return 'Pie';
+      if (/hot ?dog/.test(p)) return 'Hot Dog';
+      return 'Cake';
+    case 'plant':
+      if (/sunflower/.test(p)) return 'Sunflower';
+      if (/rose/.test(p)) return 'Rose';
+      if (/tulip/.test(p)) return 'Tulip';
+      if (/daisy/.test(p)) return 'Daisy';
+      if (/cactus|succulent/.test(p)) return 'Cactus';
+      if (/orchid/.test(p)) return 'Orchid';
+      if (/lotus/.test(p)) return 'Lotus';
+      return 'Flower';
+    case 'aquatic':
+      if (/orca/.test(p)) return 'Orca';
+      if (/whale/.test(p)) return 'Whale';
+      if (/dolphin/.test(p)) return 'Dolphin';
+      if (/shark/.test(p)) return 'Shark';
+      if (/octopus/.test(p)) return 'Octopus';
+      if (/jellyfish/.test(p)) return 'Jellyfish';
+      if (/seahorse/.test(p)) return 'Seahorse';
+      if (/goldfish/.test(p)) return 'Goldfish';
+      if (/koi/.test(p)) return 'Koi';
+      if (/turtle/.test(p)) return 'Turtle';
+      if (/crab/.test(p)) return 'Crab';
+      return 'Fish';
+    case 'object':
+      if (/snowman|snow man/.test(p)) return 'Snowman';
+      if (/lamp|lantern/.test(p)) return 'Lamp';
+      if (/laptop/.test(p)) return 'Laptop';
+      if (/computer|desktop|\bpc\b/.test(p)) return 'Computer';
+      if (/monitor/.test(p)) return 'Monitor';
+      if (/keyboard/.test(p)) return 'Keyboard';
+      if (/mug|cup|coffee|tea/.test(p)) return 'Mug';
+      if (/gift|present/.test(p)) return 'Gift';
+      if (/heart/.test(p)) return 'Heart';
+      if (/book|notebook|journal|diary/.test(p)) return 'Book';
+      if (/stool/.test(p)) return 'Stool';
+      if (/bench/.test(p)) return 'Bench';
+      if (/chair/.test(p)) return 'Chair';
+      if (/desk/.test(p)) return 'Desk';
+      if (/table/.test(p)) return 'Table';
+      if (/cherry/.test(p)) return 'Cherry';
+      if (/strawberry/.test(p)) return 'Strawberry';
+      if (/apple/.test(p)) return 'Apple';
+      if (/orange/.test(p)) return 'Orange';
+      if (/pear/.test(p)) return 'Pear';
+      if (/peach/.test(p)) return 'Peach';
+      if (/lemon/.test(p)) return 'Lemon';
+      if (/basketball/.test(p)) return 'Basketball';
+      if (/soccer/.test(p)) return 'Soccer Ball';
+      if (/football/.test(p)) return 'Football';
+      if (/baseball/.test(p)) return 'Baseball';
+      if (/tennis/.test(p)) return 'Tennis Ball';
+      if (/volleyball/.test(p)) return 'Volleyball';
+      if (/\bball\b/.test(p)) return 'Ball';
+      return 'Fruit';
+    case 'train':
+      return /locomotive|steam/.test(p) ? 'Locomotive' : 'Train';
+    case 'plane':
+      return /\bjet\b/.test(p) ? 'Jet' : 'Airplane';
     case 'dragon':
+      return /dino|rex|raptor/.test(p) ? 'Dino' : 'Dragon';
     default:
       return 'Dragon';
   }
@@ -275,7 +396,7 @@ export interface GenerateOptions {
 export function generateModelSpec(prompt: string, opts: GenerateOptions = {}): ModelSpec {
   const cleaned = prompt.trim() || 'A mysterious floating relic with golden rings and glowing runes';
   const baseSeed = opts.seed ?? hashString(cleaned);
-  const seed = (baseSeed + Math.floor(Math.random() * 90000)) >>> 0;
+  const seed = baseSeed >>> 0;
   const family = opts.family ?? detectFamily(cleaned);
   const colors = opts.colors ?? parseColors(cleaned, family, seed);
   const style = opts.style ?? detectStyle(cleaned, family);

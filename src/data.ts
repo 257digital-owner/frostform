@@ -407,4 +407,10 @@ export const FAMILY_LABEL: Record<ShapeFamily, string> = {
   ship: 'Vehicle',
   tree: 'Nature',
   relief: 'Image relief',
+  food: 'Food',
+  plant: 'Plant',
+  aquatic: 'Sea life',
+  object: 'Object',
+  train: 'Vehicle',
+  plane: 'Vehicle',
 };

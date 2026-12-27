@@ -13,7 +13,13 @@ export type ShapeFamily =
   | 'critter'
   | 'ship'
   | 'tree'
-  | 'relief';
+  | 'relief'
+  | 'food'
+  | 'plant'
+  | 'aquatic'
+  | 'object'
+  | 'train'
+  | 'plane';
 
 export interface ImageModelData {
   cols: number;

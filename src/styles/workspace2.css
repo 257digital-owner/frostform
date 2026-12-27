@@ -1078,6 +1078,12 @@
 .ws-thumb--ship { background: linear-gradient(135deg, #9be4f0, #1f5d82); color: #eefaff; }
 .ws-thumb--tree { background: linear-gradient(135deg, #b9ec8f, #2f6d3f); color: #f2ffee; }
 .ws-thumb--relief { background: linear-gradient(135deg, #ffd48a, #c45d7a 55%, #5a3d9c); color: #fff6ea; }
+.ws-thumb--food { background: linear-gradient(135deg, #ffd9a0, #c2455f); color: #fff6ea; }
+.ws-thumb--plant { background: linear-gradient(135deg, #c6f2a0, #2f7a52); color: #f4ffee; }
+.ws-thumb--aquatic { background: linear-gradient(135deg, #9fe4ff, #1f5f9e); color: #eefaff; }
+.ws-thumb--object { background: linear-gradient(135deg, #dfe6f2, #4d5f85); color: #f4f8ff; }
+.ws-thumb--train { background: linear-gradient(135deg, #ffc38a, #6b3a2e); color: #fff4e8; }
+.ws-thumb--plane { background: linear-gradient(135deg, #bfe3ff, #3b5ea8); color: #f2f9ff; }
 
 /* Image upload: replaceable preview, loading state, global drop overlay */
 button.ws-upload-preview__img {
