@@ -1,9 +1,12 @@
 import * as THREE from 'three';
-import type { ModelSpec, ModelStats, ModelStyle, RigArchetype, ShapeFamily, SourceType } from '../types';
+import type { ModelDetail, ModelSpec, ModelStats, ModelStyle, RigArchetype, ShapeFamily, SourceType } from '../types';
+import { tint } from './core';
 import { creatureBuilders } from './creatures';
 import { techBuilders } from './tech';
 import { worldBuilders } from './world';
 import { characterBuilders } from './characters';
+import { sceneryBuilders } from './scenery';
+import { applySignatureDetails } from './details';
 import { buildRiggedCharacter } from './rigBuilder';
 import { makeRigClips } from './rig';
 
@@ -15,6 +18,7 @@ const BUILDERS = {
   ...techBuilders,
   ...worldBuilders,
   ...characterBuilders,
+  ...sceneryBuilders,
 } as Record<ShapeFamily, Builder>;
 
 /* ------------------------------------------------------------------ */
@@ -31,17 +35,19 @@ export function hashString(text: string): number {
 
 export function detectFamily(raw: string): ShapeFamily {
   const p = raw.toLowerCase();
-  if (/(dragon|wyvern|drake|reptile|lizard|dino|serpent)/.test(p)) return 'dragon';
-  if (/(golem|forest spirit|treant|\bent\b|rock monster|moss giant)/.test(p)) return 'golem';
-  if (/(robot|mech|droid|android|cyborg|astronaut|\bbot\b)/.test(p)) return 'robot';
-  if (/(rocket|spaceship|spacecraft|starship|shuttle|space ship)/.test(p)) return 'rocket';
-  if (/(sword|blade|dagger|katana|knife|axe|halberd|weapon)/.test(p)) return 'blade';
-  if (/(mushroom|toadstool|fungus)/.test(p)) return 'mushroom';
-  if (/(potion|bottle|elixir|flask|tonic|vial)/.test(p)) return 'potion';
-  if (/(castle|tower|palace|lighthouse|temple|citadel|chapel|cottage|house|cabin|hut|\bshop\b|building|shrine)/.test(p)) return 'tower';
-  if (/(car|truck|vehicle|buggy|rover|racer|race car|tank|van|bike|motorcycle|jeep|pickup)/.test(p)) return 'vehicle';
-  if (/(wizard|mage|sorcer|witch|sage|knight|paladin|warrior|hero|character|girl|boy|elf|ranger|adventurer|prince|princess|king|queen|santa|fighter|person|human|warlock)/.test(p)) return 'character';
-  if (/(cat|kitten|dog|puppy|fox|bunny|rabbit|hare|bear|panda|pet|animal|owl|penguin|hamster|mouse|creature|critter|monster|bird|chick|reindeer|snowman)/.test(p)) return 'critter';
+  if (/(dragon|wyvern|drake|reptile|lizard|dino|serpent|hydra)/.test(p)) return 'dragon';
+  if (/(golem|forest spirit|treant|\bent\b|rock monster|moss giant|elemental)/.test(p)) return 'golem';
+  if (/(robot|mech|droid|android|cyborg|astronaut|\bbot\b|automaton|sentinel)/.test(p)) return 'robot';
+  if (/(rocket|spaceship|spacecraft|starship|shuttle|space ship|missile|\bufo\b|flying saucer)/.test(p)) return 'rocket';
+  if (/(sailboat|sail boat|pirate ship|sailing ship|galleon|frigate|schooner|yacht|\bboat\b|vessel|\bship\b|\bark\b|ferry|steamboat|dinghy|clipper)/.test(p)) return 'ship';
+  if (/(\btree\b|oak|pine|conifer|spruce|willow|bonsai|palm|maple|sakura|redwood|baobab|cypress)/.test(p)) return 'tree';
+  if (/(sword|blade|dagger|katana|knife|axe|halberd|weapon|scythe|spear|lance|mace|\bhammer\b|rapier|scimitar|excalibur)/.test(p)) return 'blade';
+  if (/(mushroom|toadstool|fungus|truffle|mycelium)/.test(p)) return 'mushroom';
+  if (/(potion|bottle|elixir|flask|tonic|vial|brew|cauldron)/.test(p)) return 'potion';
+  if (/(castle|tower|palace|lighthouse|temple|citadel|chapel|cottage|house|cabin|hut|\bshop\b|building|shrine|fortress|windmill|observatory|pyramid|treehouse|clock ?tower|barn|gatehouse)/.test(p)) return 'tower';
+  if (/(\bcar\b|\btruck\b|vehicle|buggy|rover|racer|race car|\btank\b|\bvan\b|\bbike\b|motorcycle|jeep|pickup|tractor|\btrain\b|locomotive|\bbus\b|kart)/.test(p)) return 'vehicle';
+  if (/(wizard|mage|sorcer|witch|sage|knight|paladin|warrior|hero|character|girl|boy|elf|ranger|adventurer|prince|princess|king|queen|santa|fighter|person|human|warlock|ninja|samurai|pirate|viking|bard|monk|druid|chef|explorer|outlaw|cowboy)/.test(p)) return 'character';
+  if (/(cat|kitten|dog|puppy|fox|bunny|rabbit|hare|bear|panda|pet|animal|owl|penguin|hamster|mouse|creature|critter|monster|bird|chick|reindeer|snowman|frog|toad|duck|hedgehog|squirrel|raccoon|deer|wolf|turtle|alpaca|llama|sloth|koala|otter|seal|dolphin|whale|elephant|lion|tiger|monkey|bee|butterfly)/.test(p)) return 'critter';
   return 'relic';
 }
 
@@ -58,6 +64,11 @@ const COLOR_RULES: { re: RegExp; c: Palette }[] = [
   { re: /\b(black|shadow|dark|night|obsidian|void|onyx|stealth)\b/, c: ['#3d3f59', '#171724', '#b8ff5c'] },
   { re: /\b(brown|wood|wooden|rust|rusty|earth|clay|terracotta|chocolate)\b/, c: ['#b77a4c', '#633c24', '#ffd27a'] },
   { re: /\b(silver|steel|chrome|iron|metallic|metal|titanium)\b/, c: ['#cbd5e0', '#56657a', '#7af3ff'] },
+  { re: /\b(lime|acid|toxic|neon green)\b/, c: ['#9be64a', '#3d6b18', '#e8ffb0'] },
+  { re: /\b(indigo|navy|denim|midnight blue)\b/, c: ['#3f4fc4', '#1b2466', '#ffd36b'] },
+  { re: /\b(magenta|fuchsia|hot pink|coral pink)\b/, c: ['#e044a8', '#7a1c5a', '#ffe0f4'] },
+  { re: /\b(coral|peach|salmon)\b/, c: ['#ff8b73', '#a8443a', '#fff0d6'] },
+  { re: /\b(bronze|brass)\b/, c: ['#c98a4b', '#6b4320', '#ffe2a8'] },
   { re: /\b(rainbow|holographic|holo|iridescent|prism)\b/, c: ['#7b6cff', '#20b8b2', '#ffd166'] },
 ];
 
@@ -74,15 +85,32 @@ const DEFAULT_PALETTES: Record<ShapeFamily, Palette[]> = {
   tower: [['#eadfc9', '#7250c9', '#ffd36b'], ['#d8d4ca', '#2b8a89', '#ffd36b'], ['#e8d5c0', '#b84b47', '#ffd36b']],
   potion: [['#f59e2f', '#7a2f16', '#ffe6a3'], ['#2fc9d6', '#1f4a6e', '#d5fbff'], ['#b071e8', '#5a2f83', '#ffe0ff']],
   critter: [['#f4a04e', '#fff1d7', '#2a9d9a'], ['#f2ede5', '#b9c3d1', '#ff8fae'], ['#b67a4e', '#fff1d7', '#d9534f'], ['#ffd45c', '#fff4d6', '#4a8bd9']],
+  ship: [['#f4ead2', '#7a4a2c', '#ffd166'], ['#e0524a', '#3b2a22', '#ffd166'], ['#d7ebf7', '#2f4f6b', '#ffcf6b']],
+  tree: [['#4fae6b', '#7a5233', '#ffd166'], ['#e8794a', '#5c3a24', '#ffe27a'], ['#e79ac1', '#6a4433', '#fff1b8']],
 };
 
 function parseColors(prompt: string, family: ShapeFamily, seed: number): Palette {
   const p = prompt.toLowerCase();
+  // Respect the order colours are mentioned in the prompt, e.g.
+  // "blue dragon with golden horns" = blue body, gold accent.
+  const hits: { index: number; color: Palette }[] = [];
   for (const rule of COLOR_RULES) {
-    if (rule.re.test(p)) return rule.c;
+    const match = rule.re.exec(p);
+    if (match) hits.push({ index: match.index, color: rule.c });
   }
-  const options = DEFAULT_PALETTES[family];
-  return options[seed % options.length];
+  hits.sort((a, b) => a.index - b.index);
+  const hex = p.match(/#([0-9a-f]{6})\b/);
+  if (hex) {
+    const primary = `#${hex[1]}`;
+    return [primary, tint(primary, -0.22), hits[0]?.color[2] ?? tint(primary, 0.28)];
+  }
+  if (hits.length === 0) {
+    const options = DEFAULT_PALETTES[family];
+    return options[seed % options.length];
+  }
+  const first = hits[0].color;
+  const second = hits.find((h) => h.index > hits[0].index && h.color[0] !== first[0]);
+  return second ? [first[0], first[1], second.color[0]] : first;
 }
 
 function detectStyle(prompt: string, family: ShapeFamily): ModelStyle {
@@ -92,7 +120,7 @@ function detectStyle(prompt: string, family: ShapeFamily): ModelStyle {
   if (/(sci[\s-]*fi|cyber|mech|futur|neon)/.test(p)) return 'scifi';
   if (/(cute|chibi|kawaii|toy|cartoon|cozy|pastel|baby|plush)/.test(p)) return 'cute';
   if (/(realistic|detailed|ancient|collectible|figure)/.test(p)) return 'realistic';
-  if (family === 'dragon' || family === 'relic' || family === 'blade' || family === 'potion') return 'realistic';
+  if (family === 'dragon' || family === 'relic' || family === 'blade' || family === 'potion' || family === 'ship') return 'realistic';
   if (family === 'golem' || family === 'vehicle') return 'lowpoly';
   return 'cute';
 }
@@ -115,6 +143,8 @@ const PREFIX_RULES: { re: RegExp; prefix: string }[] = [
   { re: /\b(blue|ocean|azure|sapphire)\b/, prefix: 'Azure' },
   { re: /\b(orange|harvest|autumn|pumpkin)\b/, prefix: 'Harvest' },
   { re: /\b(cozy|warm)\b/, prefix: 'Cozy' },
+  { re: /\b(pirate|corsair|admiral|captain)\b/, prefix: 'Dread' },
+  { re: /\b(ancient|elder|old)\b/, prefix: 'Elder' },
 ];
 
 const FALLBACK_PREFIXES: Record<ShapeFamily, string[]> = {
@@ -130,6 +160,8 @@ const FALLBACK_PREFIXES: Record<ShapeFamily, string[]> = {
   tower: ['Moonlit', 'Crooked', 'Amber', 'Cloud', 'Spire', 'Dream'],
   potion: ['Ember', 'Dew', 'Dream', 'Mystic', 'Honey', 'Frost'],
   critter: ['Mochi', 'Peach', 'Mochi', 'Bramble', 'Clover', 'Pip'],
+  ship: ['Tide', 'Dread', 'Coral', 'Drift', 'Gale', 'Compass'],
+  tree: ['Elder', 'Blossom', 'Whisper', 'Moss', 'Amber', 'Dew'],
 };
 
 function nounFor(prompt: string, family: ShapeFamily): string {
@@ -141,6 +173,13 @@ function nounFor(prompt: string, family: ShapeFamily): string {
       if (/fox/.test(p)) return 'Fox';
       if (/penguin|bird|owl|chick/.test(p)) return 'Bird';
       if (/dog|puppy/.test(p)) return 'Puppy';
+      if (/frog|toad/.test(p)) return 'Frog';
+      if (/duck/.test(p)) return 'Duck';
+      if (/hedgehog/.test(p)) return 'Hedgehog';
+      if (/squirrel/.test(p)) return 'Squirrel';
+      if (/wolf/.test(p)) return 'Wolf';
+      if (/deer|reindeer/.test(p)) return 'Deer';
+      if (/turtle/.test(p)) return 'Turtle';
       return 'Cat';
     case 'character':
       if (/robot|mech|bot|droid|android|cyborg/.test(p)) return 'Bot';
@@ -148,6 +187,10 @@ function nounFor(prompt: string, family: ShapeFamily): string {
       if (/wizard|mage|sorcer|witch|sage|warlock/.test(p)) return 'Wizard';
       if (/knight|paladin|warrior/.test(p)) return 'Knight';
       if (/elf|ranger|archer/.test(p)) return 'Ranger';
+      if (/ninja/.test(p)) return 'Ninja';
+      if (/samurai/.test(p)) return 'Samurai';
+      if (/pirate/.test(p)) return 'Pirate';
+      if (/viking/.test(p)) return 'Viking';
       return 'Hero';
     case 'tower':
       if (/castle/.test(p)) return 'Citadel';
@@ -170,6 +213,21 @@ function nounFor(prompt: string, family: ShapeFamily): string {
       return /buggy|car/.test(p) ? 'Buggy' : 'Rover';
     case 'potion':
       return 'Tonic';
+    case 'ship':
+      if (/pirate|corsair|galleon/.test(p)) return 'Galleon';
+      if (/\bark\b/.test(p)) return 'Ark';
+      if (/boat|ferry|dinghy|yacht|clipper/.test(p)) return 'Boat';
+      return 'Ship';
+    case 'tree':
+      if (/christmas|xmas|holiday/.test(p)) return 'Pine';
+      if (/pine|spruce|\bfir\b|conifer/.test(p)) return 'Pine';
+      if (/willow/.test(p)) return 'Willow';
+      if (/palm/.test(p)) return 'Palm';
+      if (/bonsai/.test(p)) return 'Bonsai';
+      if (/sakura|cherry|blossom/.test(p)) return 'Blossom';
+      if (/oak/.test(p)) return 'Oak';
+      if (/maple/.test(p)) return 'Maple';
+      return 'Tree';
     case 'dragon':
     default:
       return 'Dragon';
@@ -205,6 +263,7 @@ export interface GenerateOptions {
   id?: string;
   generationMs?: number;
   seed?: number;
+  detail?: ModelDetail;
 }
 
 export function generateModelSpec(prompt: string, opts: GenerateOptions = {}): ModelSpec {
@@ -229,6 +288,7 @@ export function generateModelSpec(prompt: string, opts: GenerateOptions = {}): M
     imageDataUrl: opts.imageDataUrl,
     generationMs: opts.generationMs,
     rig: opts.rig,
+    detail: opts.detail,
   };
 }
 
@@ -239,6 +299,11 @@ export function buildModel(spec: ModelSpec): THREE.Group {
   const builder = BUILDERS[spec.family] ?? BUILDERS.relic;
   const inner = spec.rig ? buildRiggedCharacter(spec) : builder(spec);
   inner.updateMatrixWorld(true);
+  // Generated (non-factory) models get prompt-driven ornaments and seeded sparkle.
+  if (spec.source !== 'factory') {
+    applySignatureDetails(inner, spec);
+    inner.updateMatrixWorld(true);
+  }
 
   const box = new THREE.Box3().setFromObject(inner);
   const size = box.getSize(new THREE.Vector3());

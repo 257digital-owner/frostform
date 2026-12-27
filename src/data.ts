@@ -404,4 +404,6 @@ export const FAMILY_LABEL: Record<ShapeFamily, string> = {
   tower: 'Architecture',
   potion: 'Prop',
   critter: 'Creature',
+  ship: 'Vehicle',
+  tree: 'Nature',
 };

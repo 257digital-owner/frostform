@@ -10,9 +10,12 @@ export type ShapeFamily =
   | 'vehicle'
   | 'tower'
   | 'potion'
-  | 'critter';
+  | 'critter'
+  | 'ship'
+  | 'tree';
 
 export type ModelStyle = 'realistic' | 'clay' | 'lowpoly' | 'cute' | 'scifi';
+export type ModelDetail = 'high' | 'medium' | 'low';
 export type SourceType = 'factory' | 'text' | 'image' | 'agent' | 'sprite';
 export type ShadingMode = 'textured' | 'clay' | 'wireframe' | 'normals';
 export type RigArchetype = 'knight' | 'mage' | 'ranger' | 'hero' | 'bot';
@@ -32,6 +35,8 @@ export interface ModelSpec {
   generationMs?: number;
   /** Set when the model is a rigged Sprite character. */
   rig?: RigArchetype;
+  /** Engine detail level used by the generator's ornament layer. */
+  detail?: ModelDetail;
 }
 
 export interface ModelStats {

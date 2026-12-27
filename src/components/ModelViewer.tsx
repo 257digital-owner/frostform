@@ -22,6 +22,8 @@ interface ModelViewerProps {
   clip?: RigClipName;
   interactive?: boolean;
   compact?: boolean;
+  /** When set (0..1), the model assembles progressively like a live build. */
+  reveal?: number;
   className?: string;
   onStats?: (stats: ModelStats) => void;
   onReady?: (api: ViewerApi) => void;
@@ -36,17 +38,90 @@ interface SpinPart {
 const CLAY_MAT = new THREE.MeshStandardMaterial({ color: '#d9d3c7', roughness: 0.86, metalness: 0.02 });
 const WIRE_MAT = new THREE.MeshBasicMaterial({ color: '#b9ff5e', wireframe: true, transparent: true, opacity: 0.78 });
 const NORMAL_MAT = new THREE.MeshNormalMaterial({ flatShading: false });
+const BUILD_MAT = new THREE.MeshStandardMaterial({
+  color: '#a9d6ee', roughness: 0.4, metalness: 0.28, emissive: '#1f7396', emissiveIntensity: 0.3,
+});
+
+function materialForShading(mesh: THREE.Mesh, mode: ShadingMode): THREE.Material | undefined {
+  const original = mesh.userData.originalMaterial as THREE.Material | undefined;
+  if (!original) return undefined;
+  if (mode === 'textured') return original;
+  if (mode === 'clay') return CLAY_MAT;
+  if (mode === 'wireframe') return WIRE_MAT;
+  return NORMAL_MAT;
+}
 
 function applyShading(root: THREE.Object3D, mode: ShadingMode) {
   root.traverse((o) => {
     const mesh = o as THREE.Mesh;
     if (!mesh.isMesh) return;
-    const original = mesh.userData.originalMaterial as THREE.Material | undefined;
-    if (!original) return;
-    if (mode === 'textured') mesh.material = original;
-    else if (mode === 'clay') mesh.material = CLAY_MAT;
-    else if (mode === 'wireframe') mesh.material = WIRE_MAT;
-    else mesh.material = NORMAL_MAT;
+    const next = materialForShading(mesh, mode);
+    if (next) mesh.material = next;
+  });
+}
+
+/** Order every mesh bottom-to-top so a live build rises from the base. */
+function prepareBuild(root: THREE.Object3D) {
+  root.updateMatrixWorld(true);
+  const meshes: THREE.Mesh[] = [];
+  root.traverse((o) => {
+    if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh);
+  });
+  const box = new THREE.Box3();
+  const mid = new THREE.Vector3();
+  const ys = meshes.map((mesh) => {
+    box.setFromObject(mesh);
+    box.getCenter(mid);
+    return mid.y;
+  });
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const y of ys) {
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+  meshes.forEach((mesh, i) => {
+    const heightOrder = maxY > minY ? (ys[i] - minY) / (maxY - minY) : 0;
+    const listOrder = meshes.length > 1 ? i / (meshes.length - 1) : 0;
+    mesh.userData.buildOrder = Math.min(1, Math.max(0, heightOrder * 0.82 + listOrder * 0.18));
+    mesh.userData.baseScale = mesh.scale.clone();
+    delete mesh.userData.buildSeenAt;
+  });
+}
+
+function updateBuild(root: THREE.Object3D, reveal: number, shading: ShadingMode, nowMs: number) {
+  const r = Math.max(0, Math.min(1, reveal));
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh || mesh.userData.buildOrder === undefined) return;
+    const order = mesh.userData.buildOrder as number;
+    // Geometry rises from the base (3%..57%), then materials sweep in (66%..92%).
+    const visible = r >= 0.03 + order * 0.54 || r >= 0.999;
+    if (mesh.visible !== visible) mesh.visible = visible;
+    if (!visible) return;
+    const base = mesh.userData.baseScale as THREE.Vector3 | undefined;
+    if (base) {
+      if (mesh.userData.buildSeenAt === undefined) mesh.userData.buildSeenAt = nowMs;
+      const k = Math.min(1, (nowMs - (mesh.userData.buildSeenAt as number)) / 240);
+      const skinned = (mesh as THREE.SkinnedMesh).isSkinnedMesh === true;
+      const pop = skinned || k >= 1 ? 1 : 0.74 + 0.26 * (1 - Math.pow(1 - k, 3));
+      mesh.scale.copy(base).multiplyScalar(pop);
+    }
+    const nextMat = r >= 0.66 + order * 0.26 ? materialForShading(mesh, shading) : BUILD_MAT;
+    if (nextMat && mesh.material !== nextMat) mesh.material = nextMat;
+  });
+}
+
+function restoreBuild(root: THREE.Object3D, shading: ShadingMode) {
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh || mesh.userData.buildOrder === undefined) return;
+    mesh.visible = true;
+    const base = mesh.userData.baseScale as THREE.Vector3 | undefined;
+    if (base) mesh.scale.copy(base);
+    delete mesh.userData.buildSeenAt;
+    const nextMat = materialForShading(mesh, shading);
+    if (nextMat) mesh.material = nextMat;
   });
 }
 
@@ -68,6 +143,7 @@ export function ModelViewer({
   clip = 'Idle',
   interactive = true,
   compact = false,
+  reveal,
   className = '',
   onStats,
   onReady,
@@ -88,19 +164,22 @@ export function ModelViewer({
   const onReadyRef = useRef(onReady);
   const [failed, setFailed] = useState(false);
 
-  const stateRef = useRef({ shading, autoRotate, showGrid, animate, interactive, clip });
+  const stateRef = useRef<{
+    shading: ShadingMode; autoRotate: boolean; showGrid: boolean; animate: boolean;
+    interactive: boolean; clip: RigClipName; reveal?: number;
+  }>({ shading, autoRotate, showGrid, animate, interactive, clip, reveal });
   onStatsRef.current = onStats;
   onReadyRef.current = onReady;
 
   // Keep the animation loop in sync with the latest props.
   useEffect(() => {
-    stateRef.current = { shading, autoRotate, showGrid, animate, interactive, clip };
+    stateRef.current = { shading, autoRotate, showGrid, animate, interactive, clip, reveal };
     const controls = controlsRef.current;
     if (controls) {
       controls.enabled = interactive;
       controls.autoRotate = autoRotate && interactive;
     }
-  }, [shading, autoRotate, showGrid, animate, interactive, clip]);
+  }, [shading, autoRotate, showGrid, animate, interactive, clip, reveal]);
 
   // Initialise the renderer, scene, camera, environment and stage.
   useEffect(() => {
@@ -282,6 +361,9 @@ export function ModelViewer({
 
       const root = rootRef.current;
       if (root) {
+        if (typeof state.reveal === 'number') {
+          updateBuild(root, state.reveal, state.shading, nowMs);
+        }
         if (root.userData.rig) {
           // Rigged characters are posed by their animation mixer.
           if (state.animate) mixerRef.current?.update(dt);
@@ -403,6 +485,14 @@ export function ModelViewer({
     scene.add(root);
     rootRef.current = root;
 
+    // Live build preview: hide the model until the reveal progresses.
+    const buildingNow = typeof stateRef.current.reveal === 'number';
+    if (buildingNow) {
+      prepareBuild(root);
+      updateBuild(root, stateRef.current.reveal as number, stateRef.current.shading, performance.now());
+      root.userData.wasBuilding = true;
+    }
+
     let mixer: THREE.AnimationMixer | null = null;
     if (root.userData.rig) {
       const clips = (root.userData.animations as THREE.AnimationClip[] | undefined) ?? [];
@@ -426,7 +516,7 @@ export function ModelViewer({
       const color = new THREE.Color(spec.colors[2]).lerp(new THREE.Color('#b8ff5c'), 0.45);
       (ring.material as THREE.MeshBasicMaterial).color.copy(color);
     }
-    onStatsRef.current?.(computeStats(root));
+    if (!buildingNow) onStatsRef.current?.(computeStats(root));
 
     return () => {
       if (rootRef.current === root) {
@@ -447,10 +537,19 @@ export function ModelViewer({
     };
   }, [spec]);
 
-  // Switch shading mode without rebuilding the model.
+  // Switch shading mode, or hand the model over once the live build finishes.
   useEffect(() => {
-    if (rootRef.current) applyShading(rootRef.current, shading);
-  }, [shading]);
+    const root = rootRef.current;
+    if (!root) return;
+    if (typeof reveal === 'number') return; // the render loop drives the build look
+    const wasBuilding = Boolean(root.userData.wasBuilding);
+    restoreBuild(root, shading);
+    applyShading(root, shading);
+    if (wasBuilding) {
+      root.userData.wasBuilding = false;
+      onStatsRef.current?.(computeStats(root));
+    }
+  }, [reveal, shading]);
 
   // Switch the active animation clip for rigged characters.
   useEffect(() => {

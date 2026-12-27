@@ -7,8 +7,8 @@ import {
 } from 'lucide-react';
 import { ENGINE_OPTIONS, FAMILY_LABEL, STYLE_OPTIONS } from '../data';
 import { useApp } from '../context/AppContext';
-import type { ModelStats, ModelStyle, RigArchetype, ShadingMode, ShapeFamily } from '../types';
-import { FrostformLogo, FamilyGlyph } from '../components/Brand';
+import type { ModelDetail, ModelSpec, ModelStats, ModelStyle, RigArchetype, ShadingMode, ShapeFamily } from '../types';
+import { FrostformLogo } from '../components/Brand';
 import { ModelViewer, type ViewerApi } from '../components/ModelViewer';
 import {
   detectFamily, generateModelSpec, hashString,
@@ -34,6 +34,7 @@ interface GenState {
   mode: GenMode;
   family: ShapeFamily;
   engine: string;
+  previewSpec: ModelSpec;
 }
 
 const STEP_SETS: Record<GenMode, GenStep[]> = {
@@ -74,7 +75,7 @@ const SHADING_MODES: { id: ShadingMode; label: string; icon: ReactNode }[] = [
   { id: 'normals', label: 'Normals', icon: <Layers size={14} /> },
 ];
 
-const IMAGE_FAMILIES: ShapeFamily[] = ['relic', 'critter', 'mushroom', 'character', 'golem', 'tower'];
+const IMAGE_FAMILIES: ShapeFamily[] = ['relic', 'critter', 'mushroom', 'character', 'golem', 'tower', 'ship', 'tree'];
 const NUMBER = new Intl.NumberFormat('en-US');
 
 export default function Workspace() {
@@ -181,16 +182,36 @@ export default function Workspace() {
     }
 
     const steps = STEP_SETS[jobMode];
+    const effectiveStyle: ModelStyle = engine === 'lowpoly' && style === 'realistic' ? 'lowpoly' : style;
+    const rig = jobMode === 'sprite'
+      ? (rigType === 'auto' ? detectArchetype(effectivePrompt) : rigType)
+      : undefined;
+    const detail: ModelDetail = engine === 'flagship' ? 'high' : engine === 'balanced' ? 'medium' : 'low';
+    // Build the real spec immediately so the viewport shows it assembling live.
+    const spec = generateModelSpec(effectivePrompt, {
+      source: jobMode === 'sprite' ? 'sprite' : jobMode === 'image' ? 'image' : jobMode === 'agent' ? 'agent' : 'text',
+      style: effectiveStyle,
+      family,
+      rig,
+      detail,
+      colors: jobMode === 'image' && imageInput ? imageInput.colors : undefined,
+      imageDataUrl: jobMode === 'image' && imageInput ? imageInput.dataUrl : undefined,
+    });
+    if (rig) {
+      setAutoRotate(false);
+      setAnimate(true);
+      setClip('Idle');
+    }
     setGen({
       id: jobId, progress: 2, stepIndex: 0, prompt: effectivePrompt, steps,
-      mode: jobMode, family, engine,
+      mode: jobMode, family, engine, previewSpec: spec,
     });
 
     const started = performance.now();
     const baseDuration = jobMode === 'sprite'
-      ? (engine === 'flagship' ? 4200 : engine === 'balanced' ? 3300 : 2600)
-      : engine === 'flagship' ? 3600 : engine === 'balanced' ? 2900 : 2300;
-    const duration = baseDuration + (jobMode === 'agent' ? 500 : 0);
+      ? (engine === 'flagship' ? 3600 : engine === 'balanced' ? 3000 : 2500)
+      : engine === 'flagship' ? 3000 : engine === 'balanced' ? 2500 : 2100;
+    const duration = baseDuration + (jobMode === 'agent' ? 400 : 0);
 
     await new Promise<void>((resolve) => {
       const tick = () => {
@@ -207,28 +228,15 @@ export default function Workspace() {
       };
       requestAnimationFrame(tick);
     });
-    await new Promise((resolve) => window.setTimeout(resolve, 160));
+    await new Promise((resolve) => window.setTimeout(resolve, 180));
 
     const elapsed = Math.round(performance.now() - started);
-    const effectiveStyle: ModelStyle = engine === 'lowpoly' && style === 'realistic' ? 'lowpoly' : style;
-    const rig = jobMode === 'sprite'
-      ? (rigType === 'auto' ? detectArchetype(effectivePrompt) : rigType)
-      : undefined;
-    const spec = generateModelSpec(effectivePrompt, {
-      source: jobMode === 'sprite' ? 'sprite' : jobMode === 'image' ? 'image' : jobMode === 'agent' ? 'agent' : 'text',
-      style: effectiveStyle,
-      family,
-      rig,
-      colors: jobMode === 'image' && imageInput ? imageInput.colors : undefined,
-      imageDataUrl: jobMode === 'image' && imageInput ? imageInput.dataUrl : undefined,
-      generationMs: elapsed,
-    });
-
+    const finalSpec: ModelSpec = { ...spec, generationMs: elapsed };
     setGen(null);
-    addModel(spec);
+    addModel(finalSpec);
     setHistoryOpen(false);
     const doneLabel = rig ? 'is rigged and ready' : 'is ready';
-    showToast(`“${spec.title}” ${doneLabel} in ${(elapsed / 1000).toFixed(1)}s.`, 'success');
+    showToast(`“${finalSpec.title}” ${doneLabel} in ${(elapsed / 1000).toFixed(1)}s.`, 'success');
   };
 
   const handleExport = async (format: string) => {
@@ -330,6 +338,7 @@ export default function Workspace() {
   ];
 
   const initial = (user?.name || 'G').trim().charAt(0).toUpperCase();
+  const displaySpec = gen ? gen.previewSpec : selectedModel;
 
   return (
     <div className="workspace">
@@ -451,7 +460,8 @@ export default function Workspace() {
 
           <div className="ws-viewer-wrap">
             <ModelViewer
-              spec={selectedModel}
+              spec={displaySpec}
+              reveal={gen ? Math.min(1, gen.progress / 94) : undefined}
               shading={shading}
               autoRotate={autoRotate}
               showGrid={showGrid}
@@ -466,48 +476,46 @@ export default function Workspace() {
           {gen && (
             <div className="gen-overlay" role="status" aria-live="polite">
               <div className="gen-scan" aria-hidden="true" />
-              <div className="gen-card">
-                <div className="gen-card__top">
-                  <span className="gen-card__spinner"><LoaderCircle size={20} /></span>
-                  <div>
+              <div className="gen-hud" title={gen.prompt}>
+                <span className="gen-hud__spinner"><LoaderCircle size={18} /></span>
+                <div className="gen-hud__body">
+                  <div className="gen-hud__top">
                     <strong>{gen.steps[gen.stepIndex]?.label ?? 'Finalizing mesh'}</strong>
                     <span>
                       {gen.mode === 'agent' ? '3D Agent' : gen.mode === 'image' ? 'Image to 3D' : gen.mode === 'sprite' ? 'Sprite & Rig' : 'Text to 3D'}
                       {' · '}
                       {ENGINE_OPTIONS.find((e) => e.id === gen.engine)?.name ?? 'Frostform'}
+                      {' · '}
+                      <em>Live preview</em>
                     </span>
+                    <b>{gen.progress}%</b>
                   </div>
-                  <b>{gen.progress}%</b>
-                </div>
-                <div className="gen-progress"><i style={{ width: `${gen.progress}%` }} /></div>
-                <div className="gen-card__preview">
-                  <span className={`gen-thumb ws-thumb--${gen.family}`}>
-                    <FamilyGlyph family={gen.family} size={32} />
-                  </span>
-                  <p>“{gen.prompt}”</p>
-                </div>
-                <div className="gen-steps">
-                  {gen.steps.map((step, index) => (
-                    <span
-                      key={step.label}
-                      className={index < gen.stepIndex ? 'is-done' : index === gen.stepIndex ? 'is-active' : ''}
-                    >
-                      {index < gen.stepIndex ? <Check size={12} /> : <i />}
-                      {step.label}
-                    </span>
-                  ))}
+                  <div className="gen-progress"><i style={{ width: `${gen.progress}%` }} /></div>
+                  <div className="gen-hud__dots" aria-hidden="true">
+                    {gen.steps.map((step, index) => (
+                      <i
+                        key={step.label}
+                        className={index < gen.stepIndex ? 'is-done' : index === gen.stepIndex ? 'is-active' : ''}
+                      />
+                    ))}
+                  </div>
                 </div>
               </div>
             </div>
           )}
 
           <div className="ws-stage__topleft">
-            <span className="ws-stage__status"><i /> {gen ? 'Generating' : 'Live preview'}</span>
-            <h1>{gen ? (gen.mode === 'sprite' ? 'Rigging your character…' : 'Crafting your model…') : selectedModel.title}</h1>
+            <span className="ws-stage__status"><i /> {gen ? 'Live build' : 'Live preview'}</span>
+            <h1>{displaySpec.title}</h1>
             <div className="ws-stage__meta">
-              <span>{FAMILY_LABEL[selectedModel.family]}</span>
-              <span>{STYLE_OPTIONS.find((s) => s.id === selectedModel.style)?.label ?? selectedModel.style}</span>
-              {selectedModel.rig ? (
+              <span>{FAMILY_LABEL[displaySpec.family]}</span>
+              <span>{STYLE_OPTIONS.find((s) => s.id === displaySpec.style)?.label ?? displaySpec.style}</span>
+              {gen ? (
+                <>
+                  <span>Building live…</span>
+                  {displaySpec.rig ? <span>Rig · {RIG_JOINTS} joints</span> : null}
+                </>
+              ) : selectedModel.rig ? (
                 <>
                   <span>Rigged · {RIG_JOINTS} joints</span>
                   <span>6 clips</span>
@@ -607,8 +615,8 @@ export default function Workspace() {
               </button>
             </div>
             <div className="ws-stage__stats">
-              <span><Layers size={13} /> {stats ? NUMBER.format(stats.triangles) : '—'} tris</span>
-              <span>{stats ? stats.meshes : '—'} parts</span>
+              <span><Layers size={13} /> {stats && !gen ? NUMBER.format(stats.triangles) : '—'} tris</span>
+              <span>{stats && !gen ? stats.meshes : '—'} parts</span>
             </div>
           </div>
         </section>
