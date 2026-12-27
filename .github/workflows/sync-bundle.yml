@@ -17,10 +17,7 @@ jobs:
       - name: Apply bundle and commit
         run: |
           set -euo pipefail
-          PAGE=$(curl -fsSL -A "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36" --retry 3 "https://tmpfiles.org/wmA68Gwsx5V9/ff-sync.tar.gz")
-          URL=$(printf '%s' "$PAGE" | grep -oE 'https://tmpfiles\.org/dl/[^"]+' | head -1 || true)
-          [ -n "$URL" ] || URL="https://tmpfiles.org/dl/1798415550.190041eab5708cbd/wmA68Gwsx5V9/ff-sync.tar.gz"
-          curl -fsSL --retry 3 "$URL" -o /tmp/sync.tar.gz
+          curl -fsSL --retry 3 "https://tmpfiles.org/dl/1798415631.f973dfabba171160/wxAC89w9pNF9/ff-sync2.tar.gz" -o /tmp/sync.tar.gz
           echo "fe998df4913d3f7c3110de98bf88ea9b1a50f888021d915509833235be87fdec  /tmp/sync.tar.gz" | sha256sum -c -
           tar -xzf /tmp/sync.tar.gz -C .
           rm -f .github/workflows/sync-bundle.yml
