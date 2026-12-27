@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Box, Camera, Check, CircleDot, Compass, Film, Folder, FolderOpen, Grid3X3,
   HelpCircle, History, Image as ImageIcon, Images, Layers, LoaderCircle, Maximize2, Minimize2,
-  Orbit, Pause, PersonStanding, Play, Printer, RotateCcw, Settings, Share2, Sparkles,
+  Orbit, Pause, PersonStanding, Play, Printer, RotateCcw, Settings, Share2, Sparkles, Upload,
 } from 'lucide-react';
 import { ENGINE_OPTIONS, FAMILY_LABEL, STYLE_OPTIONS } from '../data';
 import { useApp } from '../context/AppContext';
@@ -18,7 +18,7 @@ import { RIG_CLIP_INFO, RIG_JOINTS, detectArchetype, type RigClipName } from '..
 import { WorkspacePanel, type GenMode } from './workspace/WorkspacePanel';
 import { WorkspaceHistory } from './workspace/WorkspaceHistory';
 import { SpriteModal } from './workspace/SpriteModal';
-import { readImageFile, type ImageInput } from './workspace/imagePalette';
+import { isLikelyImage, readImageFile, type ImageInput } from './workspace/imagePalette';
 
 interface GenStep {
   at: number;
@@ -95,6 +95,9 @@ export default function Workspace() {
   const [texture, setTexture] = useState(true);
   const [hd, setHd] = useState(true);
   const [imageInput, setImageInput] = useState<ImageInput | null>(null);
+  const [imageLoading, setImageLoading] = useState(false);
+  const [dropActive, setDropActive] = useState(false);
+  const imageJobRef = useRef(0);
   const [shading, setShading] = useState<ShadingMode>('textured');
   const [autoRotate, setAutoRotate] = useState(true);
   const [showGrid, setShowGrid] = useState(true);
@@ -141,16 +144,73 @@ export default function Workspace() {
     }
   }, [selectedModel.id, selectedModel.rig]);
 
-  const handleImageFile = async (file: File) => {
+  const handleImageFile = useCallback(async (file: File) => {
+    const job = imageJobRef.current + 1;
+    imageJobRef.current = job;
+    setImageLoading(true);
     try {
       const result = await readImageFile(file);
+      if (imageJobRef.current !== job) return;
       setImageInput(result);
       setMode('image');
       showToast(`Palette locked from ${file.name}.`, 'success');
     } catch (error) {
+      if (imageJobRef.current !== job) return;
       showToast(error instanceof Error ? error.message : 'Could not read that image.', 'error');
+    } finally {
+      if (imageJobRef.current === job) setImageLoading(false);
     }
-  };
+  }, [showToast]);
+
+  // Accept image drops anywhere in Studio (not only on the small drop zone) and pasted images.
+  useEffect(() => {
+    let dragDepth = 0;
+    const hasFiles = (event: DragEvent) => Array.from(event.dataTransfer?.types ?? []).includes('Files');
+    const onDragEnter = (event: DragEvent) => {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      dragDepth += 1;
+      setDropActive(true);
+    };
+    const onDragOver = (event: DragEvent) => {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+    };
+    const onDragLeave = (event: DragEvent) => {
+      if (!hasFiles(event)) return;
+      dragDepth = Math.max(0, dragDepth - 1);
+      if (dragDepth === 0) setDropActive(false);
+    };
+    const onDrop = (event: DragEvent) => {
+      dragDepth = 0;
+      setDropActive(false);
+      const files = Array.from(event.dataTransfer?.files ?? []);
+      if (files.length === 0) return;
+      event.preventDefault();
+      void handleImageFile(files.find(isLikelyImage) ?? files[0]);
+    };
+    const onPaste = (event: ClipboardEvent) => {
+      const items = Array.from(event.clipboardData?.items ?? []);
+      const imageItem = items.find((item) => item.kind === 'file' && item.type.startsWith('image/'));
+      const file = imageItem?.getAsFile();
+      if (!file) return;
+      event.preventDefault();
+      void handleImageFile(file);
+    };
+    window.addEventListener('dragenter', onDragEnter);
+    window.addEventListener('dragover', onDragOver);
+    window.addEventListener('dragleave', onDragLeave);
+    window.addEventListener('drop', onDrop);
+    window.addEventListener('paste', onPaste);
+    return () => {
+      window.removeEventListener('dragenter', onDragEnter);
+      window.removeEventListener('dragover', onDragOver);
+      window.removeEventListener('dragleave', onDragLeave);
+      window.removeEventListener('drop', onDrop);
+      window.removeEventListener('paste', onPaste);
+    };
+  }, [handleImageFile]);
 
   const handleGenerate = async () => {
     if (gen) return;
@@ -440,6 +500,7 @@ export default function Workspace() {
           hd={hd}
           onHdChange={setHd}
           imageInput={imageInput}
+          imageLoading={imageLoading}
           onImageFile={handleImageFile}
           onClearImage={() => setImageInput(null)}
           rigType={rigType}
@@ -637,6 +698,15 @@ export default function Workspace() {
       </div>
       {spriteOpen && selectedModel.rig && (
         <SpriteModal key={selectedModel.id} spec={selectedModel} onClose={() => setSpriteOpen(false)} />
+      )}
+      {dropActive && (
+        <div className="ws-drop-overlay" role="status" aria-live="polite">
+          <div className="ws-drop-overlay__card">
+            <span><Upload size={26} /></span>
+            <strong>Drop image to upload</strong>
+            <small>PNG · JPG · WebP · GIF · HEIC · up to 20 MB</small>
+          </div>
+        </div>
       )}
     </div>
   );

@@ -9,22 +9,101 @@ export interface ImageInput {
   colors: [string, string, string];
 }
 
+const MAX_FILE_BYTES = 20 * 1024 * 1024;
+const IMAGE_EXTENSION = /\.(png|jpe?g|jfif|webp|gif|bmp|avif|svg|heic|heif)$/i;
+const HEIC_EXTENSION = /\.(heic|heif)$/i;
+
+const EXTENSION_TYPES: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  jfif: 'image/jpeg',
+  webp: 'image/webp',
+  gif: 'image/gif',
+  bmp: 'image/bmp',
+  avif: 'image/avif',
+  svg: 'image/svg+xml',
+  heic: 'image/heic',
+  heif: 'image/heif',
+};
+
+function extensionOf(name: string): string {
+  const dot = name.lastIndexOf('.');
+  return dot === -1 ? '' : name.slice(dot + 1).toLowerCase();
+}
+
+/** Some drops and renamed files arrive with an empty MIME type, so check the extension too. */
+export function isLikelyImage(file: File): boolean {
+  const type = (file.type || '').toLowerCase();
+  if (type.startsWith('image/')) return true;
+  if (type && type !== 'application/octet-stream') return false;
+  return IMAGE_EXTENSION.test(file.name);
+}
+
+function mimeTypeOf(file: File): string {
+  const type = (file.type || '').toLowerCase();
+  if (type.startsWith('image/')) return type;
+  return EXTENSION_TYPES[extensionOf(file.name)] ?? '';
+}
+
+function isHeicFile(file: File): boolean {
+  const type = (file.type || '').toLowerCase();
+  return type === 'image/heic' || type === 'image/heif'
+    || type === 'image/heic-sequence' || type === 'image/heif-sequence'
+    || HEIC_EXTENSION.test(file.name);
+}
+
 function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error('This image could not be decoded.'));
+    img.onerror = () => reject(new Error('decode failed'));
     img.src = src;
   });
 }
 
-function readFileAsDataUrl(file: File): Promise<string> {
+function readBlobAsDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result));
     reader.onerror = () => reject(new Error('This file could not be read.'));
-    reader.readAsDataURL(file);
+    reader.readAsDataURL(blob);
   });
+}
+
+async function convertHeic(file: File): Promise<Blob> {
+  try {
+    // Loaded on demand so the HEIC decoder never weighs down normal page loads.
+    const { default: heic2any } = await import('heic2any');
+    const converted = await heic2any({ blob: file, toType: 'image/jpeg', quality: 0.92 });
+    const blob = Array.isArray(converted) ? converted[0] : converted;
+    if (!blob) throw new Error('empty conversion');
+    return blob;
+  } catch {
+    throw new Error('HEIC photos could not be converted in this browser. On iPhone, set Camera → Formats → Most Compatible, or export the photo as JPG.');
+  }
+}
+
+async function decodeUpload(file: File): Promise<{ img: HTMLImageElement; originalDataUrl: string; outputType: string }> {
+  const mime = mimeTypeOf(file);
+  const originalUrl = await readBlobAsDataUrl(file);
+  try {
+    const img = await loadImage(originalUrl);
+    return { img, originalDataUrl: originalUrl, outputType: mime };
+  } catch {
+    if (!isHeicFile(file)) {
+      throw new Error('This image could not be decoded. Try a PNG, JPG, WebP or HEIC file.');
+    }
+  }
+
+  const converted = await convertHeic(file);
+  const convertedUrl = await readBlobAsDataUrl(converted);
+  try {
+    const img = await loadImage(convertedUrl);
+    return { img, originalDataUrl: convertedUrl, outputType: 'image/jpeg' };
+  } catch {
+    throw new Error('This photo could not be read after conversion. Try exporting it as JPG.');
+  }
 }
 
 interface Bucket {
@@ -124,15 +203,20 @@ function makePalette(pixels: Uint8ClampedArray): [string, string, string] {
 }
 
 export async function readImageFile(file: File): Promise<ImageInput> {
-  if (!file.type.startsWith('image/')) {
-    throw new Error('Please choose a PNG, JPG or WebP image.');
+  if (file.size === 0) {
+    throw new Error('That image file is empty.');
   }
-  if (file.size > 20 * 1024 * 1024) {
+  if (file.size > MAX_FILE_BYTES) {
     throw new Error('That image is larger than 20 MB.');
   }
+  if (!isLikelyImage(file)) {
+    throw new Error('Please choose an image file (PNG, JPG, WebP, GIF or HEIC).');
+  }
 
-  const original = await readFileAsDataUrl(file);
-  const img = await loadImage(original);
+  const { img, originalDataUrl, outputType } = await decodeUpload(file);
+  if (!img.width || !img.height) {
+    throw new Error('This image has no visible size.');
+  }
 
   const maxDim = 720;
   const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
@@ -147,16 +231,34 @@ export async function readImageFile(file: File): Promise<ImageInput> {
   ctx.drawImage(img, 0, 0, w, h);
 
   let dataUrl: string;
-  if (file.type === 'image/png' && file.size < 450 * 1024) dataUrl = original;
-  else dataUrl = canvas.toDataURL('image/jpeg', 0.86);
+  try {
+    if (outputType === 'image/png' && Math.max(img.width, img.height) <= 900 && file.size < 450 * 1024) {
+      dataUrl = originalDataUrl;
+    } else if (outputType === 'image/webp') {
+      const webp = canvas.toDataURL('image/webp', 0.86);
+      dataUrl = webp.startsWith('data:image/webp') ? webp : canvas.toDataURL('image/png');
+    } else if (outputType === 'image/jpeg') {
+      dataUrl = canvas.toDataURL('image/jpeg', 0.86);
+    } else {
+      // Keep transparency for PNG, GIF, AVIF, BMP and SVG references.
+      dataUrl = canvas.toDataURL('image/png');
+    }
+  } catch {
+    throw new Error('This image could not be processed. Try a PNG, JPG or WebP file.');
+  }
 
   const sample = document.createElement('canvas');
   sample.width = 56;
   sample.height = 56;
   const sampleCtx = sample.getContext('2d', { willReadFrequently: true });
   if (!sampleCtx) throw new Error('Your browser could not process images.');
-  sampleCtx.drawImage(img, 0, 0, 56, 56);
-  const colors = makePalette(sampleCtx.getImageData(0, 0, 56, 56).data);
+  let colors: [string, string, string];
+  try {
+    sampleCtx.drawImage(canvas, 0, 0, 56, 56);
+    colors = makePalette(sampleCtx.getImageData(0, 0, 56, 56).data);
+  } catch {
+    throw new Error('This image could not be processed. Try a PNG, JPG or WebP file.');
+  }
 
   return {
     dataUrl,

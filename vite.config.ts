@@ -28,6 +28,9 @@ const base = process.env.VITE_BASE_PATH || '/';
 export default defineConfig({
   base,
   plugins: [publicAssets(base), react()],
+  optimizeDeps: {
+    include: ['heic2any'],
+  },
   server: {
     host: '0.0.0.0',
     port: 3000,

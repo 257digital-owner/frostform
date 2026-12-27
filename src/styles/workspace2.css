@@ -1005,3 +1005,91 @@
 /* Family thumbnails for the newer generator families */
 .ws-thumb--ship { background: linear-gradient(135deg, #9be4f0, #1f5d82); color: #eefaff; }
 .ws-thumb--tree { background: linear-gradient(135deg, #b9ec8f, #2f6d3f); color: #f2ffee; }
+
+/* Image upload: replaceable preview, loading state, global drop overlay */
+button.ws-upload-preview__img {
+  padding: 0;
+  border: 0;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+  transition: box-shadow 0.2s ease;
+}
+
+button.ws-upload-preview__img:hover {
+  box-shadow: 0 0 0 2px rgba(184, 255, 92, 0.55);
+}
+
+button.ws-upload-preview__img:focus-visible {
+  outline: 2px solid var(--lime);
+  outline-offset: 2px;
+}
+
+.ws-upload-preview__img img {
+  display: block;
+}
+
+.ws-dropzone.is-loading {
+  cursor: progress;
+}
+
+.ws-dropzone__hint {
+  color: rgba(255, 255, 255, 0.3);
+}
+
+.ws-spin {
+  animation: ws-spin 1s linear infinite;
+}
+
+@keyframes ws-spin {
+  to { transform: rotate(360deg); }
+}
+
+.ws-drop-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(8, 11, 10, 0.78);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  pointer-events: none;
+}
+
+.ws-drop-overlay__card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  max-width: 340px;
+  padding: 32px 40px;
+  border: 1.5px dashed rgba(184, 255, 92, 0.7);
+  border-radius: 20px;
+  background: rgba(22, 28, 25, 0.94);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+  text-align: center;
+}
+
+.ws-drop-overlay__card > span {
+  display: grid;
+  place-items: center;
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  background: rgba(184, 255, 92, 0.14);
+  color: var(--lime);
+}
+
+.ws-drop-overlay__card strong {
+  font-size: 18px;
+  font-weight: 650;
+  color: #fff;
+}
+
+.ws-drop-overlay__card small {
+  font-size: 12px;
+  line-height: 1.5;
+  color: rgba(255, 255, 255, 0.55);
+}

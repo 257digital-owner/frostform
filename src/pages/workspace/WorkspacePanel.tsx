@@ -1,6 +1,6 @@
 import { useRef, useState, type DragEvent } from 'react';
 import {
-  Box, Check, Film, Image as ImageIcon, ImagePlus, Images, Layers, Lock,
+  Box, Check, Film, Image as ImageIcon, ImagePlus, Images, Layers, LoaderCircle, Lock,
   PersonStanding, Sparkles, Upload, X,
 } from 'lucide-react';
 import {
@@ -8,7 +8,7 @@ import {
 } from '../../data';
 import type { ModelStyle, RigArchetype } from '../../types';
 import { RIG_ARCHETYPES } from '../../three/rig';
-import { formatBytes, type ImageInput } from './imagePalette';
+import { formatBytes, isLikelyImage, type ImageInput } from './imagePalette';
 
 export type GenMode = 'text' | 'image' | 'agent' | 'sprite';
 
@@ -41,6 +41,7 @@ interface WorkspacePanelProps {
   hd: boolean;
   onHdChange: (value: boolean) => void;
   imageInput: ImageInput | null;
+  imageLoading: boolean;
   onImageFile: (file: File) => void;
   onClearImage: () => void;
   rigType: 'auto' | RigArchetype;
@@ -82,7 +83,7 @@ function ToggleRow({
 export function WorkspacePanel({
   mode, onModeChange, prompt, onPromptChange, style, onStyleChange,
   engine, onEngineChange, texture, onTextureChange, hd, onHdChange,
-  imageInput, onImageFile, onClearImage, rigType, onRigTypeChange,
+  imageInput, imageLoading, onImageFile, onClearImage, rigType, onRigTypeChange,
   generating, onGenerate,
 }: WorkspacePanelProps) {
   const fileRef = useRef<HTMLInputElement>(null);
@@ -91,12 +92,14 @@ export function WorkspacePanel({
   const copy = MODE_COPY[mode];
 
   const handleFiles = (files: FileList | null) => {
-    const file = files?.[0];
+    const list = Array.from(files ?? []);
+    const file = list.find(isLikelyImage) ?? list[0];
     if (file) onImageFile(file);
   };
 
   const onDrop = (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault();
+    event.stopPropagation();
     setDragOver(false);
     handleFiles(event.dataTransfer.files);
   };
@@ -174,13 +177,25 @@ export function WorkspacePanel({
           <section className="ws-field">
             <div className="ws-field__label">
               <span>Reference image</span>
-              <small>PNG · JPG · WebP</small>
+              <small>PNG · JPG · WebP · HEIC</small>
             </div>
-            {imageInput ? (
+            {imageLoading ? (
+              <div className="ws-dropzone is-loading" role="status" aria-live="polite">
+                <span className="ws-dropzone__icon"><LoaderCircle size={20} className="ws-spin" /></span>
+                <strong>Reading image…</strong>
+                <small>Converting HEIC photos and extracting the palette</small>
+              </div>
+            ) : imageInput ? (
               <div className="ws-upload-preview">
-                <div className="ws-upload-preview__img">
+                <button
+                  type="button"
+                  className="ws-upload-preview__img"
+                  onClick={() => fileRef.current?.click()}
+                  title="Click to replace image"
+                  aria-label="Replace image"
+                >
                   <img src={imageInput.dataUrl} alt="Uploaded reference" />
-                </div>
+                </button>
                 <div className="ws-upload-preview__meta">
                   <strong title={imageInput.name}>{imageInput.name}</strong>
                   <small>{formatBytes(imageInput.size)} · {imageInput.width} × {imageInput.height}</small>
@@ -202,24 +217,30 @@ export function WorkspacePanel({
                 tabIndex={0}
                 onClick={() => fileRef.current?.click()}
                 onKeyDown={(event) => {
-                  if (event.key === 'Enter' || event.key === ' ') fileRef.current?.click();
+                  if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    fileRef.current?.click();
+                  }
                 }}
                 onDragOver={(event) => {
                   event.preventDefault();
                   setDragOver(true);
                 }}
-                onDragLeave={() => setDragOver(false)}
+                onDragLeave={(event) => {
+                  if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragOver(false);
+                }}
                 onDrop={onDrop}
               >
                 <span className="ws-dropzone__icon"><Upload size={20} /></span>
                 <strong>Drop an image here, or click to upload</strong>
                 <small>Best results with one clear object on a simple background · max 20 MB</small>
+                <small className="ws-dropzone__hint">Tip: drop an image anywhere in Studio, or paste with Ctrl+V</small>
               </div>
             )}
             <input
               ref={fileRef}
               type="file"
-              accept="image/png,image/jpeg,image/webp"
+              accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.avif,.bmp,.heic,.heif"
               hidden
               onChange={(event) => {
                 handleFiles(event.target.files);

@@ -89,7 +89,7 @@ export function Hero() {
                 <span className="hero-chip__icon"><ImageIcon size={17} /></span>
                 <div>
                   <strong>Upload Image</strong>
-                  <small>PNG, JPG or WebP · up to 20 MB</small>
+                  <small>PNG, JPG, WebP or HEIC · up to 20 MB</small>
                 </div>
                 <span className="hero-chip__badge">Image to 3D</span>
               </div>
