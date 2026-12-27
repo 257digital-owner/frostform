@@ -14,7 +14,7 @@ export interface ImageInput {
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
 const IMAGE_EXTENSION = /\.(png|jpe?g|jfif|webp|gif|bmp|avif|svg|heic|heif)$/i;
 const HEIC_EXTENSION = /\.(heic|heif)$/i;
-const IMAGE_GRID_MAX = 64;
+const IMAGE_GRID_MAX = 128;
 
 const EXTENSION_TYPES: Record<string, string> = {
   png: 'image/png',
@@ -215,7 +215,7 @@ function bytesToBase64(bytes: Uint8Array): string {
 }
 
 /**
- * Turn the image into a small grid that drives the 3D relief model.
+ * Turn the image into a grid that drives the solid 3D relief model.
  * Each cell stores its color and a depth value (0 = no geometry).
  * Transparent images keep their alpha silhouette; flat-color backgrounds are removed.
  */

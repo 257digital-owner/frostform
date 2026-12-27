@@ -28,8 +28,9 @@ API key, and no paid plan.
 
 - **Text to 3D**: describe a character, prop or scene and the procedural engine
   builds a real mesh with materials.
-- **Image to 3D**: upload a PNG, JPG or WebP image. Its colors guide the palette
-  of the generated model.
+- **Image to 3D**: upload a PNG, JPG, WebP or HEIC image. Frostform removes a plain
+  background, then builds a solid 3D relief in the image's shape and colors. Print
+  files (STL, 3MF, OBJ) lie flat and fill the full 100 mm print size.
 - **Agent**: a guided brief form with starter ideas that turns a short brief
   into a model.
 - **One studio for 3D models and sprites**: switch between 3D Model, Image,
@@ -192,7 +193,8 @@ is written in TypeScript on top of [Three.js](https://threejs.org/) and runs
 fully in the browser:
 
 1. The prompt is parsed into a model description (subject, palette, style and
-   detail level). Uploaded images are sampled for their color palette.
+   detail level). Uploaded images become a pixel grid (shape, colors and depth)
+   that is lifted into one solid relief mesh.
 2. Geometry generators build the subject from primitives and custom parts, then
    apply the selected style and engine level.
 3. Textures and materials are painted on canvas and shown with WebGL.

@@ -45,6 +45,12 @@ export async function exportModel(spec: ModelSpec, format: ExportFormat): Promis
       return { filename };
     }
 
+    if (spec.family === 'relief' && spec.imageModel) {
+      // Image models stand upright in the viewer. Lay them flat for CAD so the image
+      // sits on the print bed and fills the full 100 mm footprint.
+      root.rotation.x = -Math.PI / 2;
+      root.updateMatrixWorld(true);
+    }
     const mesh = collectCadTriangles(root);
     if (format === 'STL') downloadBlob(buildBinarySTL(mesh, spec.title), filename);
     else if (format === 'OBJ') downloadBlob(buildOBJ(mesh, spec.title), filename);

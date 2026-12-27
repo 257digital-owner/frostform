@@ -22,7 +22,7 @@ const SPRITE_PROMPTS = [
 
 const MODE_COPY: Record<GenMode, { title: string; badge: string; note: string }> = {
   text: { title: '3D Model', badge: 'Frostform Detail', note: 'Turn a prompt or image into a textured, export-ready 3D asset.' },
-  image: { title: '3D Model', badge: 'Frostform Detail', note: 'Build a 3D relief from your image shape and colors, then export GLB, STL or 3MF.' },
+  image: { title: '3D Model', badge: 'Frostform Detail', note: 'Turn your image into a solid 3D relief in its shape and colors. Print exports fill the full 100 mm and sit flat on the bed.' },
   agent: { title: '3D Model', badge: 'Frostform Detail', note: 'Turn a prompt or image into a textured, export-ready 3D asset.' },
   sprite: { title: 'Sprite Studio', badge: 'Rig v1', note: 'Generate a rigged character with working arms and legs. Export sprite sheets and animated GLB.' },
 };
@@ -233,7 +233,7 @@ export function WorkspacePanel({
               >
                 <span className="ws-dropzone__icon"><Upload size={20} /></span>
                 <strong>Drop an image here, or click to upload</strong>
-                <small>Your image shape and colors become the 3D model · max 20 MB</small>
+                <small>Solid 3D model from the image shape and colors · max 20 MB</small>
                 <small className="ws-dropzone__hint">Tip: drop an image anywhere in Studio, or paste with Ctrl+V</small>
               </div>
             )}
@@ -258,16 +258,9 @@ export function WorkspacePanel({
                 maxLength={1200}
                 rows={3}
                 onChange={(event) => onPromptChange(event.target.value)}
-                placeholder="Add details like “turn it into a toy”, “low poly game asset”, or “add a stone base”…"
-                aria-label="Optional image prompt"
+                placeholder="Name or note for this model, e.g. “team logo mascot”…"
+                aria-label="Optional image note"
               />
-              <div className="ws-chips">
-                {['Cute toy version', 'Low poly game asset', 'Add a display base', 'Painted collectible'].map((label) => (
-                  <button key={label} type="button" onClick={() => onPromptChange(prompt ? `${prompt}, ${label.toLowerCase()}` : label)}>
-                    {label}
-                  </button>
-                ))}
-              </div>
             </div>
           </section>
         )}

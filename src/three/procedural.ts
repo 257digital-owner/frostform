@@ -428,7 +428,9 @@ export function buildModel(spec: ModelSpec): THREE.Group {
   const inner = spec.rig ? buildRiggedCharacter(spec) : builder(spec);
   inner.updateMatrixWorld(true);
   // Generated (non-factory) models get prompt-driven ornaments and seeded sparkle.
-  if (spec.source !== 'factory') {
+  // Image models stay a single solid mesh so they print cleanly at full size.
+  const isImageModel = Boolean(spec.imageModel) && spec.family === 'relief';
+  if (spec.source !== 'factory' && !isImageModel) {
     applySignatureDetails(inner, spec);
     inner.updateMatrixWorld(true);
   }
