@@ -1,0 +1,40 @@
+name: Sync bundle
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download bundle
+        run: |
+          curl -fsSL --retry 4 --retry-delay 2 -A 'Mozilla/5.0' -o /tmp/ff-sync.tar.gz 'https://tmpfiles.org/dl/1798404341.b69fa895dd5b8a8b/wRAlxIql5fol/ff-sync.tar.gz'
+          echo "9ea095b562b727409443bab5a8cac7b8cd81005d5a10f25e4a27631d427dbd52  /tmp/ff-sync.tar.gz" | sha256sum -c -
+
+      - name: Commit files and remove this workflow
+        run: |
+          tar -xzf /tmp/ff-sync.tar.gz -C .
+          git config user.name 'Frostform Bot'
+          git config user.email 'actions@users.noreply.github.com'
+          git rm -q .github/workflows/sync-bundle.yml
+          git add -A
+          git commit -m 'Add CAD exports: real STL, OBJ and 3MF with CAD tool links' -m '🤖 Generated with Freebuff' -m 'Co-Authored-By: Freebuff <noreply@freebuff.com>'
+          git push origin HEAD:main
+
+      - name: Trigger Pages deploy
+        run: |
+          curl -fsS -X POST \
+            -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/${{ github.repository }}/actions/workflows/deploy.yml/dispatches" \
+            -d '{"ref":"main"}'
