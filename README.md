@@ -12,6 +12,16 @@ animation clips.
 Everything runs on your device. There is no server, no account requirement, no
 API key, and no paid plan.
 
+## Screenshots
+
+| Sprite Studio | Sample gallery |
+| --- | --- |
+| ![Frostform Studio with a rigged Crystal Knight, character controls and history](docs/screenshot-studio.webp) | ![Frostform sample gallery with engine-rendered builds](docs/screenshot-gallery.webp) |
+
+![Sprite sheet dialog with clip tabs, export buttons and rig details for Crystal Knight](docs/screenshot-sprite-sheet.webp)
+
+*Taken from the local app: Sprite Studio, the sample gallery, and the sprite sheet exports.*
+
 ## Features
 
 - **Text to 3D**: describe a character, prop or scene and the procedural engine
@@ -87,6 +97,7 @@ browser; `localStorage` key: `frostform-v1`.
 ## Project structure
 
 ```text
+docs/                  screenshots used in this README
 public/
   assets/              original artwork: hero pictures, engine renders, gallery art
   favicon.svg          Frostform mark
