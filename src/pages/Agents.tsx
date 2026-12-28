@@ -6,6 +6,7 @@ import {
 import { useApp } from '../context/AppContext';
 import { SnowField } from '../components/SnowField';
 import { Footer } from '../components/Footer';
+import { onTabListKeyDown } from '../components/a11y';
 
 const API_BASE = ((import.meta.env.VITE_API_URL as string | undefined)?.trim().replace(/\/+$/, '')) || 'http://localhost:8787';
 const REPO_URL = 'https://github.com/257digital-owner/frostform';
@@ -183,7 +184,7 @@ export default function Agents() {
   const codeProps = { copiedKey, onCopy: copy };
 
   return (
-    <main className="agents-page" id="top">
+    <main className="agents-page" id="main-content" tabIndex={-1}>
       <section className="agents-hero">
         <div className="agents-hero__glow" aria-hidden="true" />
         <SnowField count={20} className="agents-hero__snow" />
@@ -220,7 +221,7 @@ export default function Agents() {
           </div>
 
           <div className="agents-card agents-mcp">
-            <div className="agents-tabs" role="tablist" aria-label="MCP connection type">
+            <div className="agents-tabs" role="tablist" aria-label="MCP connection type" onKeyDown={onTabListKeyDown}>
               <button
                 type="button"
                 role="tab"

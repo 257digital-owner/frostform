@@ -17,6 +17,7 @@ import { RIG_CLIP_INFO, RIG_JOINTS, detectArchetype, type RigClipName } from '..
 import { WorkspacePanel, type GenMode } from './workspace/WorkspacePanel';
 import { WorkspaceHistory } from './workspace/WorkspaceHistory';
 import { SpriteModal } from './workspace/SpriteModal';
+import { onTabListKeyDown } from '../components/a11y';
 import { imageTitleFromName, isLikelyImage, readImageFile, readTurnaroundSheet, reanalyzeImage, type ImageInputs, type ImageViewKind } from './workspace/imagePalette';
 
 interface GenStep {
@@ -85,6 +86,7 @@ export default function Workspace() {
   const [searchParams] = useSearchParams();
   const stageRef = useRef<HTMLElement>(null);
   const viewerApiRef = useRef<ViewerApi | null>(null);
+  const historyBtnRef = useRef<HTMLButtonElement>(null);
 
   const [mode, setMode] = useState<GenMode>('text');
   const [prompt, setPrompt] = useState('');
@@ -136,6 +138,21 @@ export default function Workspace() {
     document.addEventListener('fullscreenchange', onChange);
     return () => document.removeEventListener('fullscreenchange', onChange);
   }, []);
+
+  // Escape closes the floating print-size panel and the history drawer.
+  useEffect(() => {
+    if (!scaleOpen && !historyOpen) return undefined;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      if (scaleOpen) setScaleOpen(false);
+      if (historyOpen) {
+        setHistoryOpen(false);
+        historyBtnRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [scaleOpen, historyOpen]);
 
   // Rigged characters start front-facing and in motion. Other models keep the turntable.
   useEffect(() => {
@@ -562,10 +579,12 @@ export default function Workspace() {
             <Sparkles size={14} /> <strong>Open source</strong><span className="ws-source__extra"> · MIT</span>
           </button>
           <button
+            ref={historyBtnRef}
             type="button"
             className="ws-history-toggle"
             onClick={() => setHistoryOpen((value) => !value)}
             aria-label="Open history"
+            aria-expanded={historyOpen}
           >
             <History size={16} />
             <span>History</span>
@@ -585,7 +604,7 @@ export default function Workspace() {
         </div>
       </header>
 
-      <div className="ws-body">
+      <div className="ws-body" id="main-content" tabIndex={-1}>
         <nav className="ws-rail" aria-label="Workspace tools">
           <div className="ws-rail__main">
             {railItems.map((item) => (
@@ -743,7 +762,7 @@ export default function Workspace() {
             </div>
           )}
 
-          <div className="ws-stage__shading" role="tablist" aria-label="Shading mode">
+          <div className="ws-stage__shading" role="tablist" aria-label="Shading mode" onKeyDown={onTabListKeyDown}>
             {SHADING_MODES.map((item) => (
               <button
                 key={item.id}

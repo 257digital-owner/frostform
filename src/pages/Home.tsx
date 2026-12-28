@@ -6,7 +6,7 @@ import { Footer } from '../components/Footer';
 
 export default function Home() {
   return (
-    <main id="top" className="home">
+    <main id="main-content" tabIndex={-1} className="home">
       <Hero />
       <TrustStrip />
       <ImageTo3DSection />

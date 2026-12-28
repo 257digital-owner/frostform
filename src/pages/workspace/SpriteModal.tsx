@@ -4,6 +4,7 @@ import type { ModelSpec } from '../../types';
 import { RIG_JOINTS } from '../../three/rig';
 import { exportModelToGLB, slugify } from '../../three/exportGlb';
 import { useApp } from '../../context/AppContext';
+import { onTabListKeyDown, useFocusTrap } from '../../components/a11y';
 import {
   downloadSpritePng, renderSpriteSheet, renderTurnaround, TURNAROUND_LABELS, type SpriteSheetResult,
 } from '../../three/spriteRender';
@@ -20,6 +21,7 @@ export function SpriteModal({ spec, onClose }: { spec: ModelSpec; onClose: () =>
   const [loadingSheet, setLoadingSheet] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
+  const modalRef = useFocusTrap<HTMLDivElement>(true);
   const base = slugify(spec.title);
 
   useEffect(() => {
@@ -93,7 +95,7 @@ export function SpriteModal({ spec, onClose }: { spec: ModelSpec; onClose: () =>
         if (event.target === event.currentTarget) onClose();
       }}
     >
-      <div className="modal-card sprite-modal" role="dialog" aria-modal="true" aria-label={`Sprite sheets for ${spec.title}`}>
+      <div ref={modalRef} className="modal-card sprite-modal" role="dialog" aria-modal="true" aria-label={`Sprite sheets for ${spec.title}`}>
         <button type="button" className="modal-card__close" aria-label="Close dialog" onClick={onClose}>
           <X size={18} />
         </button>
@@ -103,7 +105,7 @@ export function SpriteModal({ spec, onClose }: { spec: ModelSpec; onClose: () =>
           <p>Transparent game-ready sprites rendered from every clip, plus the rigged GLB with all 6 animations.</p>
         </div>
 
-        <div className="sprite-modal__tabs" role="tablist" aria-label="Sprite sheet type">
+        <div className="sprite-modal__tabs" role="tablist" aria-label="Sprite sheet type" onKeyDown={onTabListKeyDown}>
           <button
             type="button"
             role="tab"
@@ -127,7 +129,7 @@ export function SpriteModal({ spec, onClose }: { spec: ModelSpec; onClose: () =>
         <div className="sprite-modal__body">
           <div className="sprite-modal__preview">
             {tab === 'anim' && (
-              <div className="sprite-rows" role="tablist" aria-label="Animation clip">
+              <div className="sprite-rows" role="tablist" aria-label="Animation clip" onKeyDown={onTabListKeyDown}>
                 {(sheet?.labels ?? CLIP_LABELS).map((label, index) => (
                   <button
                     key={label}

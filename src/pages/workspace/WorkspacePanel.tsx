@@ -9,6 +9,7 @@ import {
 import type { ModelStyle, ReliefStyle, RigArchetype } from '../../types';
 import { RIG_ARCHETYPES } from '../../three/rig';
 import { formatBytes, type ImageInputs, type ImageViewKind } from './imagePalette';
+import { onTabListKeyDown } from '../../components/a11y';
 
 export type GenMode = 'text' | 'image' | 'agent' | 'sprite';
 
@@ -178,7 +179,7 @@ export function WorkspacePanel({
         <p>{copy.note}</p>
       </div>
 
-      <div className="ws-panel__modes" role="tablist" aria-label="Generation mode">
+      <div className="ws-panel__modes" role="tablist" aria-label="Generation mode" onKeyDown={onTabListKeyDown}>
         {([
           { id: 'text', label: 'Text to 3D', icon: <Box size={14} /> },
           { id: 'image', label: 'Image to 3D', icon: <ImageIcon size={14} /> },

@@ -786,10 +786,20 @@
 .highlight-dots {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 0;
 }
 
 .highlight-dots button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+}
+
+.highlight-dots button::before {
+  content: '';
   width: 8px;
   height: 8px;
   border-radius: 999px;
@@ -798,6 +808,10 @@
 }
 
 .highlight-dots button.is-active {
+  width: 34px;
+}
+
+.highlight-dots button.is-active::before {
   width: 26px;
   background: linear-gradient(135deg, #dcff86, #a9ef44);
 }

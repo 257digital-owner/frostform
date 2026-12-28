@@ -8,6 +8,7 @@ import type { CommunityPost } from '../types';
 import { useApp } from '../context/AppContext';
 import { SnowField } from '../components/SnowField';
 import { FrostformLogo } from '../components/Brand';
+import { onTabListKeyDown, useFocusTrap } from '../components/a11y';
 
 type SortMode = 'trending' | 'newest';
 
@@ -19,6 +20,7 @@ export default function Discover() {
   const [sort, setSort] = useState<SortMode>('trending');
   const [active, setActive] = useState<CommunityPost | null>(null);
   const [copied, setCopied] = useState(false);
+  const modalRef = useFocusTrap<HTMLDivElement>(Boolean(active));
 
   const posts = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -69,7 +71,7 @@ export default function Discover() {
   const likedCount = (post: CommunityPost) => post.likes + (isLiked(post.id) ? 1 : 0);
 
   return (
-    <main className="discover-page">
+    <main id="main-content" tabIndex={-1} className="discover-page">
       <section className="discover-hero">
         <div className="discover-hero__glow" aria-hidden="true" />
         <div className="discover-hero__dots" aria-hidden="true" />
@@ -106,7 +108,7 @@ export default function Discover() {
       <section className="discover-gallery">
         <div className="container">
           <div className="discover-toolbar">
-            <div className="discover-filters" role="tablist" aria-label="Filter by category">
+            <div className="discover-filters" role="tablist" aria-label="Filter by category" onKeyDown={onTabListKeyDown}>
               {COMMUNITY_CATEGORIES.map((item) => (
                 <button
                   key={item}
@@ -162,7 +164,7 @@ export default function Discover() {
                   <article className="gallery-card" key={post.id}>
                     <button type="button" className="gallery-card__main" onClick={() => setActive(post)}>
                       <div className="gallery-card__image">
-                        <img src={post.image} alt={post.title} loading="lazy" />
+                        <img src={post.image} alt={post.title} loading="lazy" decoding="async" />
                       </div>
                       <div className="gallery-card__meta">
                         <strong>{post.title}</strong>
@@ -223,12 +225,12 @@ export default function Discover() {
             if (event.target === event.currentTarget) setActive(null);
           }}
         >
-          <div className="discover-modal__card" role="dialog" aria-modal="true" aria-label={active.title}>
+          <div ref={modalRef} className="discover-modal__card" role="dialog" aria-modal="true" aria-label={active.title}>
             <button type="button" className="discover-modal__close" aria-label="Close model details" onClick={() => setActive(null)}>
               <X size={19} />
             </button>
             <div className="discover-modal__visual">
-              <img src={active.image} alt={active.title} />
+              <img src={active.image} alt={active.title} decoding="async" />
               <span className="discover-modal__tag">{active.category}</span>
             </div>
             <div className="discover-modal__info">

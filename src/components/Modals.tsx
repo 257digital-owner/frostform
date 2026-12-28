@@ -5,6 +5,7 @@ import {
   Printer, Sparkles, Users, X,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { useFocusTrap } from './a11y';
 import { FrostformLogo } from './Brand';
 
 let lockCount = 0;
@@ -43,6 +44,7 @@ function ModalShell({
 }) {
   useEscape(true, onClose);
   useBodyLock(true);
+  const cardRef = useFocusTrap<HTMLDivElement>(true);
   return (
     <div
       className="modal-backdrop"
@@ -51,7 +53,7 @@ function ModalShell({
         if (event.target === event.currentTarget) onClose();
       }}
     >
-      <div className={`modal-card modal-card--${size}`} role="dialog" aria-modal="true" aria-label={title}>
+      <div ref={cardRef} className={`modal-card modal-card--${size}`} role="dialog" aria-modal="true" aria-label={title}>
         <button type="button" className="modal-card__close" aria-label="Close dialog" onClick={onClose}>
           <X size={18} />
         </button>
@@ -71,6 +73,7 @@ export function MenuDrawer() {
   const navigate = useNavigate();
   useEscape(menuOpen, closeMenu);
   useBodyLock(menuOpen);
+  const drawerRef = useFocusTrap<HTMLElement>(menuOpen);
   if (!menuOpen) return null;
 
   const go = (to: string) => {
@@ -94,7 +97,7 @@ export function MenuDrawer() {
   return (
     <div className="drawer-layer">
       <button type="button" className="drawer-scrim" aria-label="Close menu" onClick={closeMenu} />
-      <aside className="menu-drawer" aria-label="Site navigation">
+      <aside ref={drawerRef} className="menu-drawer" role="dialog" aria-modal="true" aria-label="Site navigation">
         <div className="menu-drawer__head">
           <Link to="/" onClick={closeMenu} aria-label="Frostform home">
             <FrostformLogo variant="light" festive />
@@ -373,7 +376,7 @@ export function GlobalOverlays() {
       <AuthModal />
       <AboutModal />
       {toast && (
-        <div className={`toast toast--${toast.tone}`} role="status" aria-live="polite" key={toast.id}>
+        <div className={`toast toast--${toast.tone}`} role="status" aria-live="polite" aria-atomic="true" key={toast.id}>
           {toast.tone === 'success' ? <CheckCircle2 size={17} /> : toast.tone === 'error' ? <X size={17} /> : <Sparkles size={16} />}
           <span>{toast.text}</span>
         </div>

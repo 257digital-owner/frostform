@@ -6,6 +6,7 @@ import {
 import { COMMUNITY_POSTS, HIGHLIGHTS } from '../../data';
 import { useApp } from '../../context/AppContext';
 import { SnowField } from '../../components/SnowField';
+import { onTabListKeyDown } from '../../components/a11y';
 
 function useCountUp(target: number, active: boolean, duration = 1500) {
   const [value, setValue] = useState(0);
@@ -118,7 +119,7 @@ export function Highlights() {
             </div>
           </div>
           <div className="highlight-card__controls">
-            <div className="highlight-dots" role="tablist" aria-label="Choose a highlight">
+            <div className="highlight-dots" role="tablist" aria-label="Choose a highlight" onKeyDown={onTabListKeyDown}>
               {HIGHLIGHTS.map((item, i) => (
                 <button
                   key={item.name}
@@ -173,7 +174,7 @@ export function CommunitySection() {
             >
               <span className="community-card__badge">{post.category}</span>
               <div className="community-card__image">
-                <img src={post.image} alt={post.title} loading="lazy" />
+                <img src={post.image} alt={post.title} loading="lazy" decoding="async" />
               </div>
               <div className="community-card__meta">
                 <div>

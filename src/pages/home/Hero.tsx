@@ -6,6 +6,7 @@ import {
 import { BUILT_WITH_ROW_ONE, BUILT_WITH_ROW_TWO } from '../../data';
 import { useApp } from '../../context/AppContext';
 import { SnowField } from '../../components/SnowField';
+import { onTabListKeyDown } from '../../components/a11y';
 
 type SlideId = 'quick' | 'print' | 'games';
 
@@ -146,9 +147,9 @@ export function Hero() {
         <div className={`hero__scene hero__scene--${slide}`} aria-hidden="true">
           {slide === 'quick' && (
             <>
-              <img className="hero-art hero-art--snowman" src="/assets/hero/snowman.webp" alt="" />
-              <img className="hero-art hero-art--shop" src="/assets/hero/shop.webp" alt="" />
-              <img className="hero-art hero-art--rabbit" src="/assets/hero/rabbit.webp" alt="" />
+              <img className="hero-art hero-art--snowman" src="/assets/hero/snowman.webp" alt="" decoding="async" fetchPriority="high" />
+              <img className="hero-art hero-art--shop" src="/assets/hero/shop.webp" alt="" decoding="async" />
+              <img className="hero-art hero-art--rabbit" src="/assets/hero/rabbit.webp" alt="" decoding="async" />
             </>
           )}
           {slide === 'print' && (
@@ -170,7 +171,7 @@ export function Hero() {
         </div>
       </div>
 
-      <div className="hero__tabs" role="tablist" aria-label="Switch hero highlight">
+      <div className="hero__tabs" role="tablist" aria-label="Switch hero highlight" onKeyDown={onTabListKeyDown}>
         {SLIDES.map((s) => (
           <button
             key={s.id}

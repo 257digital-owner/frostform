@@ -587,11 +587,12 @@
 .hero__scroll-hint {
   position: absolute;
   left: 28px;
-  bottom: 32px;
+  bottom: 29px;
   z-index: 6;
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  padding: 3px 0;
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.03em;

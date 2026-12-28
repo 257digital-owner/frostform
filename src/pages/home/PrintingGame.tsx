@@ -4,6 +4,7 @@ import {
   ArrowRight, ArrowUpRight, Box, Check, Play, Sparkles,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { onTabListKeyDown } from '../../components/a11y';
 
 const TOOLS = [
   { name: 'Blender', mark: 'B', tone: 'bambu' },
@@ -66,27 +67,27 @@ export function PrintingSection() {
           </div>
 
           <figure className="print-fig print-fig--couple">
-            <img src="/assets/renders/model-critter.webp" alt="Mochi Cat, a chubby orange cat model" />
+            <img src="/assets/renders/model-critter.webp" alt="Mochi Cat, a chubby orange cat model" loading="lazy" decoding="async" />
             <figcaption>Mochi Cat</figcaption>
           </figure>
           <figure className="print-fig print-fig--dog">
-            <img src="/assets/renders/model-relic.webp" alt="Crystal Guardian, a floating crystal artifact" />
+            <img src="/assets/renders/model-relic.webp" alt="Crystal Guardian, a floating crystal artifact" loading="lazy" decoding="async" />
             <span className="print-fig__flag is-ok"><Check size={12} /> Solid parts</span>
           </figure>
           <figure className="print-fig print-fig--santa">
-            <img src="/assets/renders/model-character.webp" alt="Sage of Dawn, a chibi forest wizard" />
+            <img src="/assets/renders/model-character.webp" alt="Sage of Dawn, a chibi forest wizard" loading="lazy" decoding="async" />
             <figcaption>Sage of Dawn</figcaption>
           </figure>
           <figure className="print-fig print-fig--girl">
-            <img src="/assets/renders/model-rocket.webp" alt="Star Hopper, a retro toy rocket" />
+            <img src="/assets/renders/model-rocket.webp" alt="Star Hopper, a retro toy rocket" loading="lazy" decoding="async" />
             <figcaption>Star Hopper</figcaption>
           </figure>
           <figure className="print-fig print-fig--goat">
-            <img src="/assets/renders/model-mushroom.webp" alt="Mushroom Cottage, a cozy mushroom house diorama" />
+            <img src="/assets/renders/model-mushroom.webp" alt="Mushroom Cottage, a cozy mushroom house diorama" loading="lazy" decoding="async" />
             <figcaption><Box size={12} /> Mushroom Cottage</figcaption>
           </figure>
           <figure className="print-fig print-fig--rabbit">
-            <img src="/assets/renders/model-potion.webp" alt="Ember Tonic, a glowing potion bottle" />
+            <img src="/assets/renders/model-potion.webp" alt="Ember Tonic, a glowing potion bottle" loading="lazy" decoding="async" />
             <figcaption>Ember Tonic</figcaption>
           </figure>
 
@@ -104,7 +105,7 @@ export function PrintingSection() {
             </div>
             <div className="repair-panel">
               <div className="repair-panel__model">
-                <img src="/assets/renders/model-golem.webp" alt="Moss Golem mesh preview" />
+                <img src="/assets/renders/model-golem.webp" alt="Moss Golem mesh preview" loading="lazy" decoding="async" />
                 <span className="repair-state is-ok">✓ Solid parts · ready to export</span>
               </div>
               <dl className="printability-table">
@@ -131,7 +132,7 @@ export function PrintingSection() {
             </div>
             <div className="split-panel">
               <div className="split-panel__halo" aria-hidden="true" />
-              <img src="/assets/renders/model-vehicle.webp" alt="Harvest Rover, a toy off-road buggy built from named parts" />
+              <img src="/assets/renders/model-vehicle.webp" alt="Harvest Rover, a toy off-road buggy built from named parts" loading="lazy" decoding="async" />
               <div className="split-panel__tags" aria-hidden="true">
                 <span style={{ '--x': '8%', '--y': '20%' } as React.CSSProperties}>Body<div style={{ background: '#ff7a66' }} /></span>
                 <span style={{ '--x': '64%', '--y': '12%' } as React.CSSProperties}>Wheels<div style={{ background: '#ffd166' }} /></span>
@@ -241,7 +242,7 @@ export function GameDevSection() {
         </div>
 
         <Link to="/discover" className="game-banner reveal">
-          <img src="/assets/game/banner.webp" alt="Frostform characters and models together in a winter scene" />
+          <img src="/assets/game/banner.webp" alt="Frostform characters and models together in a winter scene" loading="lazy" decoding="async" />
           <div className="game-banner__shade" />
           <div className="game-banner__copy">
             <span className="game-banner__tag"><Sparkles size={13} /> Sample gallery</span>
@@ -257,9 +258,11 @@ export function GameDevSection() {
               <img
                 src="/assets/game/pbr.webp"
                 alt="Astro Bot displayed with full PBR materials"
+                loading="lazy"
+                decoding="async"
                 style={{ filter: matTab.filter }}
               />
-              <div className="material-tabs" role="tablist" aria-label="Preview material channels">
+              <div className="material-tabs" role="tablist" aria-label="Preview material channels" onKeyDown={onTabListKeyDown}>
                 {MATERIAL_TABS.map((tab) => (
                   <button
                     key={tab.id}
@@ -288,7 +291,7 @@ export function GameDevSection() {
             <div className="game-visual game-visual--rig">
               <div className={`rig-stage rig-stage--${motion.toLowerCase()}`}>
                 <div className="rig-stage__halo" aria-hidden="true" />
-                <img src="/assets/renders/rig-knight.webp" alt="Frost Knight, a rigged Frostform character" />
+                <img src="/assets/renders/rig-knight.webp" alt="Frost Knight, a rigged Frostform character" loading="lazy" decoding="async" />
                 <svg className="rig-skeleton" viewBox="0 0 200 260" aria-hidden="true">
                   <g stroke="rgba(255,255,255,.9)" strokeWidth="2.2" strokeLinecap="round" strokeDasharray="4 4">
                     <line x1="100" y1="70" x2="100" y2="142" />
@@ -348,11 +351,15 @@ export function GameDevSection() {
                 <img
                   src="/assets/game/clay.webp"
                   alt="Untextured clay-style render of the Mochi Cat model"
+                  loading="lazy"
+                  decoding="async"
                   className={lowView === 'clay' ? 'is-visible' : ''}
                 />
                 <img
                   src="/assets/game/textured.webp"
                   alt="Textured render of the Mochi Cat model"
+                  loading="lazy"
+                  decoding="async"
                   className={lowView === 'textured' ? 'is-visible' : ''}
                 />
                 <div className="low-grid" aria-hidden="true" />
