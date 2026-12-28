@@ -27,6 +27,22 @@
       rel="stylesheet"
     />
     <title>Frostform — Open-source 3D model &amp; sprite studio</title>
+    <script>
+      (function () {
+        var path = location.pathname.replace(/\/index\.html$/, '').replace(/\/+$/, '');
+        var pages = {
+          '/discover': 'Sample Gallery — Frostform',
+          '/agents': 'API & MCP for Agents — Frostform',
+          '/workspace': 'Studio — Frostform'
+        };
+        for (var route in pages) {
+          if (path.slice(-route.length) === route) {
+            document.title = pages[route];
+            break;
+          }
+        }
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

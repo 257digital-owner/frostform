@@ -71,6 +71,7 @@ export default function Discover() {
   const likedCount = (post: CommunityPost) => post.likes + (isLiked(post.id) ? 1 : 0);
 
   return (
+    <>
     <main id="main-content" tabIndex={-1} className="discover-page">
       <section className="discover-hero">
         <div className="discover-hero__glow" aria-hidden="true" />
@@ -169,7 +170,12 @@ export default function Discover() {
                 const liked = isLiked(post.id);
                 return (
                   <article className="gallery-card" key={post.id}>
-                    <button type="button" className="gallery-card__main" onClick={() => setActive(post)}>
+                    <button
+                      type="button"
+                      className="gallery-card__main"
+                      aria-label={`Open details for ${post.title} by ${post.author}`}
+                      onClick={() => setActive(post)}
+                    >
                       <div className="gallery-card__image">
                         <img src={post.image} alt={post.title} loading="lazy" decoding="async" />
                       </div>
@@ -211,19 +217,6 @@ export default function Discover() {
           </div>
         </div>
       </section>
-
-      <footer className="page-footer">
-        <div className="container page-footer__inner">
-          <Link to="/" aria-label="Frostform home"><FrostformLogo variant="light" /></Link>
-          <div>
-            <Link to="/">Home</Link>
-            <Link to="/discover">Gallery</Link>
-            <button type="button" className="page-footer__linkbtn" onClick={openAbout}>Open source</button>
-            <Link to="/workspace">Workspace</Link>
-          </div>
-          <span>© 2026 Frostform contributors · MIT License</span>
-        </div>
-      </footer>
 
       {active && (
         <div
@@ -289,5 +282,18 @@ export default function Discover() {
         </div>
       )}
     </main>
+    <footer className="page-footer">
+      <div className="container page-footer__inner">
+        <Link to="/" aria-label="Frostform home"><FrostformLogo variant="light" /></Link>
+        <div>
+          <Link to="/">Home</Link>
+          <Link to="/discover">Gallery</Link>
+          <button type="button" className="page-footer__linkbtn" onClick={openAbout}>Open source</button>
+          <Link to="/workspace">Workspace</Link>
+        </div>
+        <span>© 2026 Frostform contributors · MIT License</span>
+      </div>
+    </footer>
+    </>
   );
 }

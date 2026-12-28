@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { Header } from './components/Header';
 import { GlobalOverlays } from './components/Modals';
@@ -28,12 +28,18 @@ const PAGE_META: Record<string, { title: string; description: string }> = {
 
 function RouteEffects() {
   const { pathname, hash } = useLocation();
+  const lastPath = useRef<string | null>(null);
   useEffect(() => {
     const key = pathname.startsWith('/workspace') ? '/workspace' : pathname;
     const meta = PAGE_META[key] ?? PAGE_META['/'];
     document.title = meta.title;
     const description = document.querySelector('meta[name="description"]');
     if (description) description.setAttribute('content', meta.description);
+    if (lastPath.current !== null && lastPath.current !== pathname) {
+      const main = document.getElementById('main-content');
+      if (main) main.focus({ preventScroll: true });
+    }
+    lastPath.current = pathname;
   }, [pathname]);
 
   useEffect(() => {
