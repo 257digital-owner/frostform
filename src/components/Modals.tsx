@@ -96,8 +96,9 @@ export function MenuDrawer() {
 
   return (
     <div className="drawer-layer">
-      <button type="button" className="drawer-scrim" aria-label="Close menu" onClick={closeMenu} />
+      <button type="button" className="drawer-scrim" aria-label="Close menu" tabIndex={-1} aria-hidden="true" onClick={closeMenu} />
       <aside ref={drawerRef} className="menu-drawer" role="dialog" aria-modal="true" aria-label="Site navigation">
+        <h2 className="sr-only">Site navigation</h2>
         <div className="menu-drawer__head">
           <Link to="/" onClick={closeMenu} aria-label="Frostform home">
             <FrostformLogo variant="light" festive />

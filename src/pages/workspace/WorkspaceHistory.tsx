@@ -1,6 +1,8 @@
+import { useEffect, useState } from 'react';
 import { ArrowUpRight, Check, Copy, Download, Images, LoaderCircle, PersonStanding, Trash2, X } from 'lucide-react';
 import type { ModelSpec, ModelStats } from '../../types';
 import { FamilyGlyph } from '../../components/Brand';
+import { useFocusTrap } from '../../components/a11y';
 import { useApp } from '../../context/AppContext';
 import { RIG_CLIP_INFO, RIG_JOINTS } from '../../three/rig';
 import { slugify } from '../../three/exportGlb';
@@ -34,6 +36,26 @@ export function WorkspaceHistory({
   models, selectedId, selectedModel, stats, exporting, exportingFormat, open, onClose, onSelect, onDelete, onExport, onOpenSprites,
 }: WorkspaceHistoryProps) {
   const { showToast } = useApp();
+  const [isOverlay, setIsOverlay] = useState(() => (
+    typeof window !== 'undefined' && window.matchMedia('(max-width: 1320px)').matches
+  ));
+  useEffect(() => {
+    const query = window.matchMedia('(max-width: 1320px)');
+    const update = () => setIsOverlay(query.matches);
+    update();
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+  const isDialog = isOverlay && open;
+  const panelRef = useFocusTrap<HTMLElement>(isDialog);
+  useEffect(() => {
+    if (!isDialog) return undefined;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isDialog, onClose]);
   const isImage = selectedModel.family === 'relief' && Boolean(selectedModel.imageModel);
   const isTurnaround = Boolean(selectedModel.imageModel?.views?.side);
   const isImageRelief = isImage && !isTurnaround;
@@ -60,8 +82,15 @@ func _ready() -> void:
 
   return (
     <>
-      {open && <button type="button" className="ws-history-scrim" aria-label="Close history" onClick={onClose} />}
-      <aside className={`ws-history${open ? ' is-open' : ''}`} aria-label="Generation history and model details">
+      {open && <button type="button" className="ws-history-scrim" aria-label="Close history" tabIndex={-1} aria-hidden="true" onClick={onClose} />}
+      <aside
+        ref={panelRef}
+        id="ws-history"
+        className={`ws-history${open ? ' is-open' : ''}`}
+        aria-label="Generation history and model details"
+        role={isDialog ? 'dialog' : undefined}
+        aria-modal={isDialog ? true : undefined}
+      >
         <div className="ws-history__head">
           <div>
             <h2>History</h2>

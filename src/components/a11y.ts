@@ -26,28 +26,30 @@ export function useFocusTrap<T extends HTMLElement>(active = true): RefObject<T 
     const node = ref.current;
     if (!node) return undefined;
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    if (!node.hasAttribute('tabindex') && focusableIn(node).length === 0) {
-      node.setAttribute('tabindex', '-1');
+    // Focus the dialog heading so screen readers name the dialog, then let Tab reach its controls.
+    const initialFocus = node.querySelector<HTMLElement>('h1, h2, h3, h4, h5, h6, [role="heading"]') ?? node;
+    if (!initialFocus.hasAttribute('tabindex')) {
+      initialFocus.setAttribute('tabindex', '-1');
     }
-    (focusableIn(node)[0] ?? node).focus({ preventScroll: true });
+    initialFocus.focus({ preventScroll: true });
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Tab') return;
       const items = focusableIn(node);
       if (items.length === 0) {
         event.preventDefault();
-        node.focus();
+        initialFocus.focus();
         return;
       }
       const first = items[0];
       const last = items[items.length - 1];
       const current = document.activeElement;
       if (event.shiftKey) {
-        if (current === first || current === node || !node.contains(current)) {
+        if (current === first || current === initialFocus || !node.contains(current)) {
           event.preventDefault();
           last.focus();
         }
-      } else if (current === last || !node.contains(current)) {
+      } else if (current === last || current === initialFocus || !node.contains(current)) {
         event.preventDefault();
         first.focus();
       }

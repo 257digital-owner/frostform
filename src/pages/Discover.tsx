@@ -254,7 +254,7 @@ export default function Discover() {
               <div className="discover-modal__prompt">
                 <div>
                   <span>Prompt</span>
-                  <button type="button" onClick={() => copyPrompt(active)}>
+                  <button type="button" aria-label="Copy prompt" onClick={() => copyPrompt(active)}>
                     {copied ? <Check size={14} /> : <Copy size={14} />} {copied ? 'Copied' : 'Copy'}
                   </button>
                 </div>
@@ -267,6 +267,8 @@ export default function Discover() {
                 <button
                   type="button"
                   className={`btn btn--ghost${isLiked(active.id) ? ' is-liked' : ''}`}
+                  aria-pressed={isLiked(active.id)}
+                  aria-label={`Like ${active.title}`}
                   onClick={() => toggleLike(active.id)}
                 >
                   <Heart size={16} fill={isLiked(active.id) ? 'currentColor' : 'none'} />

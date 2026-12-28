@@ -87,6 +87,8 @@ export default function Workspace() {
   const stageRef = useRef<HTMLElement>(null);
   const viewerApiRef = useRef<ViewerApi | null>(null);
   const historyBtnRef = useRef<HTMLButtonElement>(null);
+  const scaleBtnRef = useRef<HTMLButtonElement>(null);
+  const scalePanelRef = useRef<HTMLDivElement>(null);
 
   const [mode, setMode] = useState<GenMode>('text');
   const [prompt, setPrompt] = useState('');
@@ -117,6 +119,27 @@ export default function Workspace() {
   const [rigType, setRigType] = useState<'auto' | RigArchetype>('auto');
   const [clip, setClip] = useState<RigClipName>('Idle');
   const [spriteOpen, setSpriteOpen] = useState(false);
+  const scaleWasOpenRef = useRef(false);
+
+  // Move focus into the print size dialog when it opens, and back to its button when it closes.
+  useEffect(() => {
+    if (scaleOpen && !scaleWasOpenRef.current) {
+      const heading = scalePanelRef.current?.querySelector<HTMLElement>('[role="heading"]');
+      (heading ?? scalePanelRef.current)?.focus({ preventScroll: true });
+    } else if (!scaleOpen && scaleWasOpenRef.current) {
+      scaleBtnRef.current?.focus({ preventScroll: true });
+    }
+    scaleWasOpenRef.current = scaleOpen;
+  }, [scaleOpen]);
+
+  useEffect(() => {
+    if (!scaleOpen) return undefined;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setScaleOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [scaleOpen]);
 
   // Deep links from the community / hero CTAs.
   useEffect(() => {
@@ -525,13 +548,13 @@ export default function Workspace() {
     }
   };
 
-  const railItems: { id: string; label: string; icon: ReactNode; active?: boolean }[] = [
-    { id: 'agent', label: 'Agent', icon: <Sparkles size={19} />, active: mode === 'agent' },
-    { id: 'model', label: '3D Model', icon: <Box size={19} />, active: mode === 'text' },
-    { id: 'image', label: 'Image', icon: <ImageIcon size={19} />, active: mode === 'image' },
-    { id: 'sprite', label: 'Sprites', icon: <PersonStanding size={19} />, active: mode === 'sprite' },
+  const railItems: { id: string; label: string; icon: ReactNode; active?: boolean; pressed?: boolean }[] = [
+    { id: 'agent', label: 'Agent', icon: <Sparkles size={19} />, active: mode === 'agent', pressed: mode === 'agent' },
+    { id: 'model', label: '3D Model', icon: <Box size={19} />, active: mode === 'text', pressed: mode === 'text' },
+    { id: 'image', label: 'Image', icon: <ImageIcon size={19} />, active: mode === 'image', pressed: mode === 'image' },
+    { id: 'sprite', label: 'Sprites', icon: <PersonStanding size={19} />, active: mode === 'sprite', pressed: mode === 'sprite' },
     { id: 'print', label: 'Print', icon: <Printer size={19} /> },
-    { id: 'motion', label: 'Motion', icon: <Film size={19} /> },
+    { id: 'motion', label: 'Motion', icon: <Film size={19} />, pressed: animate },
     { id: 'assets', label: 'Assets', icon: <FolderOpen size={19} />, active: historyOpen },
   ];
 
@@ -583,8 +606,8 @@ export default function Workspace() {
             type="button"
             className="ws-history-toggle"
             onClick={() => setHistoryOpen((value) => !value)}
-            aria-label="Open history"
             aria-expanded={historyOpen}
+            aria-controls="ws-history"
           >
             <History size={16} />
             <span>History</span>
@@ -613,7 +636,7 @@ export default function Workspace() {
                 type="button"
                 className={item.active ? 'is-active' : ''}
                 onClick={() => handleRail(item.id)}
-                aria-pressed={item.id === 'motion' ? animate : undefined}
+                aria-pressed={item.pressed}
               >
                 {item.icon}
                 <span>{item.label}</span>
@@ -798,9 +821,9 @@ export default function Workspace() {
           </div>
 
           {scaleOpen && (
-            <div className="ws-scale-panel" role="dialog" aria-label="Print size and rescale">
+            <div ref={scalePanelRef} id="ws-scale-panel" className="ws-scale-panel" role="dialog" aria-label="Print size and rescale" tabIndex={-1}>
               <div className="ws-scale-panel__head">
-                <strong>Print size</strong>
+                <strong role="heading" aria-level={2} tabIndex={-1}>Print size</strong>
                 <span>{activeRescale.sizeMm} mm longest side</span>
               </div>
               <label className="ws-scale-row">
@@ -886,10 +909,12 @@ export default function Workspace() {
                 <Box size={13} /> Zone
               </button>
               <button
+                ref={scaleBtnRef}
                 type="button"
                 className={scaleOpen ? 'is-active' : ''}
                 onClick={() => setScaleOpen((value) => !value)}
                 aria-pressed={scaleOpen}
+                aria-controls="ws-scale-panel"
                 title="Print size and rescale"
               >
                 <Ruler size={13} /> {activeRescale.sizeMm} mm
