@@ -17,7 +17,7 @@ jobs:
       - name: Apply bundle and commit
         run: |
           set -euo pipefail
-          curl -fsSL --retry 3 "https://tmpfiles.org/dl/wDAh8io6twst/ff-sync15.tar.gz" -o /tmp/sync.tar.gz
+          curl -fsSL --retry 3 "https://tmpfiles.org/dl/1798437992.a69ebf7b5e8ae5fa/wDAh8io6twst/ff-sync15.tar.gz" -o /tmp/sync.tar.gz
           echo "7349eedbeb0a44fa98b02a1aba32329f9a049885188c962ee0780ebd2b6c35b1  /tmp/sync.tar.gz" | sha256sum -c -
           tar -xzf /tmp/sync.tar.gz -C .
           rm -f .github/workflows/sync-bundle.yml src/styles/upgrade.css
