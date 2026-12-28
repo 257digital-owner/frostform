@@ -281,6 +281,7 @@ src/
   styles/              plain CSS, one file per area
   three/               procedural engine, rigs, sprite renderer, GLB export
 server/                Node REST API and MCP server (stdio and HTTP)
+scripts/api-check.mjs  Self-contained REST API and MCP checks (npm test)
 render.yaml            Render Blueprint for the API service
 Dockerfile             Container image for the API service
 ```
@@ -295,6 +296,7 @@ Dockerfile             Container image for the API service
 | `npm run api` | Start the REST API and remote MCP server on port 8787 |
 | `npm run mcp` | Start the local MCP server on stdio for agent clients |
 | `npm start` | Same as `npm run api` (used by Render and Docker) |
+| `npm test` | Start a local API on a free port and run REST and MCP checks: image input, relief options, `size_mm`, and signed download links |
 
 ## Artwork and assets
 

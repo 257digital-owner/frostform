@@ -1,0 +1,252 @@
+#!/usr/bin/env node
+// Self-contained checks for the REST API and MCP tools.
+// Starts server/http.ts on a free port with a temporary API key, runs the
+// checks, then stops the server. Run with: npm test
+import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import net from 'node:net';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import sharp from 'sharp';
+
+const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const key = `test-${randomBytes(8).toString('hex')}`;
+const auth = { Authorization: `Bearer ${key}` };
+const jsonHdr = { 'Content-Type': 'application/json' };
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.once('error', reject);
+    srv.listen(0, '127.0.0.1', () => {
+      const { port } = srv.address();
+      srv.close(() => resolve(port));
+    });
+  });
+}
+
+const port = await freePort();
+const base = `http://127.0.0.1:${port}`;
+const serverLog = [];
+const server = spawn(process.execPath, ['--import', 'tsx', 'server/http.ts'], {
+  cwd: root,
+  env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', FROSTFORM_API_KEY: key },
+  stdio: ['ignore', 'pipe', 'pipe'],
+});
+server.stdout.on('data', (d) => serverLog.push(String(d)));
+server.stderr.on('data', (d) => serverLog.push(String(d)));
+
+const checks = [];
+function check(name, ok, detail = '') {
+  checks.push({ name, ok: Boolean(ok) });
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` :: ${detail}` : ''}`);
+}
+
+async function waitForHealth() {
+  for (let i = 0; i < 100; i++) {
+    if (server.exitCode !== null) return false;
+    try {
+      const res = await fetch(`${base}/api/health`);
+      if (res.status === 200) return true;
+    } catch {}
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  return false;
+}
+
+const req = (urlPath, init = {}) => fetch(base + urlPath, init);
+const post = (urlPath, body, headers = {}) =>
+  req(urlPath, { method: 'POST', headers: { ...jsonHdr, ...headers }, body: JSON.stringify(body) });
+
+function stlBounds(buf) {
+  const count = buf.readUInt32LE(80);
+  const min = [Infinity, Infinity, Infinity];
+  const max = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < count; i++) {
+    const offset = 84 + i * 50 + 12;
+    for (let v = 0; v < 3; v++) {
+      for (let a = 0; a < 3; a++) {
+        const value = buf.readFloatLE(offset + v * 12 + a * 4);
+        if (value < min[a]) min[a] = value;
+        if (value > max[a]) max[a] = value;
+      }
+    }
+  }
+  const round = (n) => Math.round(n * 100) / 100;
+  return {
+    triangles: count,
+    minZ: round(min[2]),
+    size: max.map((n, i) => round(n - min[i])),
+  };
+}
+
+async function mcp(method, params, headers = auth) {
+  const res = await post('/mcp', { jsonrpc: '2.0', id: 1, method, params }, {
+    Accept: 'application/json, text/event-stream',
+    ...headers,
+  });
+  if (!res.headers.get('content-type')?.includes('json') && !res.headers.get('content-type')?.includes('event-stream')) {
+    return { status: res.status, data: null };
+  }
+  const text = await res.text();
+  let data = null;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    const line = text.split('\n').find((l) => l.startsWith('data: '));
+    if (line) {
+      try { data = JSON.parse(line.slice(6)); } catch {}
+    }
+  }
+  return { status: res.status, data };
+}
+
+let failedHard = false;
+try {
+  if (!(await waitForHealth())) {
+    failedHard = true;
+    console.error('Server did not start. Log:');
+    console.error(serverLog.join('').trim());
+  }
+
+  if (!failedHard) {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240" viewBox="0 0 320 240">
+  <rect width="320" height="240" fill="#f7f7f7"/>
+  <circle cx="160" cy="120" r="86" fill="#e8523f"/>
+  <circle cx="160" cy="120" r="58" fill="#f2b33d"/>
+  <circle cx="160" cy="120" r="30" fill="#8f5518"/>
+  <rect x="146" y="20" width="28" height="46" rx="8" fill="#22aa55"/>
+  <rect x="60" y="200" width="200" height="16" rx="6" fill="#194b9d"/>
+</svg>`;
+    const png = await sharp(Buffer.from(svg)).png().toBuffer();
+    const dataUrl = `data:image/png;base64,${png.toString('base64')}`;
+
+    // ---- Auth and docs ----
+    check('health is open without a key', (await req('/api/health')).status === 200);
+    check('families needs a key', (await req('/api/families')).status === 401);
+    check('families works with a key', (await req('/api/families', { headers: auth })).status === 200);
+    const openapiRes = await req('/api/openapi.json');
+    const openapiText = await openapiRes.text();
+    check(
+      'openapi lists image and relief fields',
+      openapiRes.status === 200 && openapiText.includes('"image"') && openapiText.includes('relief_style') && openapiText.includes('size_mm'),
+    );
+
+    // ---- REST: image input and relief options ----
+    const defaultRes = await post('/api/generate', { image: dataUrl }, auth);
+    const defaultGen = await defaultRes.json().catch(() => null);
+    check('image only builds a relief with the default title', defaultRes.status === 200 && defaultGen?.family === 'relief' && defaultGen?.title === 'Image Relief', `${defaultGen?.title} / ${defaultGen?.family}`);
+
+    const opts = {
+      image: dataUrl,
+      prompt: 'Script relief check',
+      relief_style: 'flat',
+      relief_depth: 1.2,
+      remove_background: true,
+      size_mm: 150,
+      title: 'Script Check',
+    };
+    const genRes = await post('/api/generate', opts, auth);
+    const gen = await genRes.json().catch(() => null);
+    check('REST image generate returns relief summary', genRes.status === 200 && gen?.title === 'Script Check' && gen?.family === 'relief', `${genRes.status} ${gen?.title} / ${gen?.familyLabel}`);
+    check('relief_style and relief_depth are echoed', gen?.relief?.style === 'flat' && gen?.relief?.depth === 1.2, JSON.stringify(gen?.relief ?? null));
+    check('size_mm and stretch rescale are echoed', gen?.rescale?.sizeMm === 150 && gen?.rescale?.x === 1 && gen?.rescale?.y === 1 && gen?.rescale?.z === 1, JSON.stringify(gen?.rescale ?? null));
+    check('image relief has colors and triangles', Array.isArray(gen?.colors) && gen.colors.length === 3 && (gen?.stats?.triangles ?? 0) > 10000, `${(gen?.colors ?? []).join(', ')} · ${gen?.stats?.triangles} tris`);
+
+    const sculptRes = await post('/api/generate', { image: dataUrl, relief_style: 'sculpted' }, auth);
+    const sculpt = await sculptRes.json().catch(() => null);
+    check('sculpted style is the default look with depth 1', sculptRes.status === 200 && sculpt?.relief?.style === 'sculpted' && sculpt?.relief?.depth === 1, JSON.stringify(sculpt?.relief ?? null));
+
+    const keepBgRes = await post('/api/generate', { image: dataUrl, remove_background: false }, auth);
+    const keepBg = await keepBgRes.json().catch(() => null);
+    check('remove_background false keeps more of the image', keepBgRes.status === 200 && (keepBg?.stats?.triangles ?? 0) > (defaultGen?.stats?.triangles ?? Infinity), `${keepBg?.stats?.triangles} vs ${defaultGen?.stats?.triangles} tris`);
+
+    // ---- REST: CAD export size and stretch ----
+    const stlRes = await post('/api/generate', { ...opts, format: 'stl' }, auth);
+    const stlBuf = Buffer.from(await stlRes.arrayBuffer());
+    check('REST image to STL works', stlRes.status === 200 && stlRes.headers.get('content-type')?.includes('stl'), `${stlRes.status} ${stlRes.headers.get('content-type')} ${stlBuf.length} bytes`);
+    const bounds = stlBounds(stlBuf);
+    check('STL longest side equals size_mm (150 mm)', Math.max(...bounds.size) === 150, JSON.stringify(bounds.size));
+    check('STL lies flat on the bed (Z min 0)', Math.abs(bounds.minZ) < 0.01, String(bounds.minZ));
+
+    const stretchRes = await post('/api/generate', { ...opts, format: 'stl', size_mm: 120, stretch: [2, 1, 1] }, auth);
+    const stretchBounds = stlBounds(Buffer.from(await stretchRes.arrayBuffer()));
+    // The model keeps its own width/height ratio, then stretch [2, 1, 1] doubles X.
+    const expectedY = Math.round((bounds.size[1] * (120 / (2 * bounds.size[0]))) * 100) / 100;
+    check(
+      'stretch [2, 1, 1] widens X and keeps size_mm on the longest side',
+      stretchRes.status === 200 && stretchBounds.size[0] === 120 && Math.abs(stretchBounds.size[1] - expectedY) < 0.2,
+      `${JSON.stringify(stretchBounds.size)} (base ratio gives Y ${expectedY})`,
+    );
+
+    const getRes = await req('/api/generate?prompt=a%20golden%20retriever&format=stl&size_mm=80&title=Query%20Check', { headers: auth });
+    const getBuf = Buffer.from(await getRes.arrayBuffer());
+    const getBounds = getBuf.length > 84 ? stlBounds(getBuf) : { size: [] };
+    check('GET /api/generate STL uses size_mm (80 mm)', getRes.status === 200 && Math.max(...(getBounds.size.length ? getBounds.size : [0])) === 80, JSON.stringify(getBounds.size));
+
+    // ---- REST: input validation ----
+    check('bad image returns 400', (await post('/api/generate', { image: 'not-an-image' }, auth)).status === 400);
+    check('bad relief_style returns 400', (await post('/api/generate', { ...opts, relief_style: 'deep' }, auth)).status === 400);
+    check('relief_depth out of range returns 400', (await post('/api/generate', { ...opts, relief_depth: 9 }, auth)).status === 400);
+    check('size_mm out of range returns 400', (await post('/api/generate', { ...opts, size_mm: 5 }, auth)).status === 400);
+    check('stretch with fewer than 3 values returns 400', (await post('/api/generate', { ...opts, stretch: [1, 1] }, auth)).status === 400);
+
+    // ---- MCP: tools and schema ----
+    const noKeyMcp = await post('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/list' }, { Accept: 'application/json, text/event-stream' });
+    check('MCP needs a key', noKeyMcp.status === 401);
+    const list = await mcp('tools/list', {});
+    const tools = list.data?.result?.tools ?? [];
+    check('MCP lists 3 tools', tools.length === 3, tools.map((t) => t.name).join(', '));
+    const genProps = Object.keys(tools.find((t) => t.name === 'frostform_generate_model')?.inputSchema?.properties ?? {});
+    const prevProps = Object.keys(tools.find((t) => t.name === 'frostform_preview_model')?.inputSchema?.properties ?? {});
+    const imageKeys = ['image', 'relief_style', 'relief_depth', 'remove_background', 'size_mm', 'stretch'];
+    check('MCP generate schema has image and relief options', imageKeys.every((k) => genProps.includes(k)), genProps.join(', '));
+    check('MCP preview schema has image and relief options', imageKeys.every((k) => prevProps.includes(k)), prevProps.join(', '));
+
+    // ---- MCP: preview and generate with an image ----
+    const preview = await mcp('tools/call', { name: 'frostform_preview_model', arguments: opts });
+    const previewText = preview.data?.result?.content?.[0]?.text ?? '';
+    check('MCP preview works with an image', !preview.data?.result?.isError && previewText.includes('Image relief') && previewText.includes('"Script Check"'), previewText.split('\n')[0]);
+
+    const mcpGen = await mcp('tools/call', { name: 'frostform_generate_model', arguments: { ...opts, format: 'stl' } });
+    const mcpGenText = mcpGen.data?.result?.content?.[0]?.text ?? '';
+    const signedUrl = mcpGenText.match(/https?:\/\/\S+\/api\/files\/\S+/)?.[0];
+    check('MCP image generate returns a signed download link', Boolean(signedUrl) && signedUrl.includes('?t='), signedUrl ? signedUrl.replace(/t=[^&]+/, 't=<token>') : 'none');
+
+    // ---- MCP: signed download link without a key ----
+    if (signedUrl) {
+      const u = new URL(signedUrl);
+      const noAuthRes = await req(u.pathname + u.search);
+      const signedStl = Buffer.from(await noAuthRes.arrayBuffer());
+      check('signed link works without a key', noAuthRes.status === 200, `${noAuthRes.status} ${signedStl.length} bytes`);
+      check('signed STL bytes equal the REST STL bytes', signedStl.length === stlBuf.length && Buffer.compare(signedStl, stlBuf) === 0, `${signedStl.length} vs ${stlBuf.length}`);
+      check('signed STL uses size_mm (150 mm)', Math.max(...stlBounds(signedStl).size) === 150, JSON.stringify(stlBounds(signedStl).size));
+
+      const tampered = new URL(signedUrl);
+      const token = tampered.searchParams.get('t');
+      tampered.searchParams.set('t', `${token.slice(0, -2)}xx`);
+      check('changed token returns 401', (await req(tampered.pathname + tampered.search)).status === 401);
+      check('file path without token and without key returns 401', (await req(u.pathname)).status === 401);
+      check('file path with the key header returns 200', (await req(u.pathname, { headers: auth })).status === 200);
+    }
+
+    const textGen = await mcp('tools/call', { name: 'frostform_generate_model', arguments: { prompt: 'a golden retriever' } });
+    const textUrl = (textGen.data?.result?.content?.[0]?.text ?? '').match(/https?:\/\/\S+\/api\/files\/\S+/)?.[0];
+    const textNoAuth = textUrl ? await req(new URL(textUrl).pathname + new URL(textUrl).search) : null;
+    check('MCP text generate signed link works without a key', Boolean(textNoAuth) && textNoAuth.status === 200, `status ${textNoAuth?.status}`);
+
+    const badMcp = await mcp('tools/call', { name: 'frostform_preview_model', arguments: { image: 'not-an-image' } });
+    check('MCP bad image returns a tool error', badMcp.data?.result?.isError === true, badMcp.data?.result?.content?.[0]?.text ?? '');
+  }
+} finally {
+  server.kill('SIGTERM');
+}
+
+const passed = checks.filter((c) => c.ok).length;
+const failed = checks.filter((c) => !c.ok);
+console.log(`\n${passed}/${checks.length} checks passed`);
+if (failed.length) {
+  console.log('Failed checks:');
+  for (const f of failed) console.log(`- ${f.name}`);
+}
+if (failedHard || failed.length || !checks.length) process.exitCode = 1;

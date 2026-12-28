@@ -11,7 +11,8 @@
     "preview": "vite preview --host 0.0.0.0 --port 3000",
     "api": "tsx server/http.ts",
     "mcp": "tsx server/mcp-stdio.ts",
-    "start": "tsx server/http.ts"
+    "start": "tsx server/http.ts",
+    "test": "node scripts/api-check.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.3",
