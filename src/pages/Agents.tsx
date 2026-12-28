@@ -48,11 +48,14 @@ npm start
 # OpenAPI:   http://localhost:8787/api/openapi.json`;
 
 const DEPLOY_RENDER = `# Push your fork to GitHub, then in Render:
-# New > Blueprint > pick the repo. render.yaml sets the build,
-# start command, free plan and /api/health check for you.
+# New > Blueprint > pick the repo. render.yaml sets Node.js 26 (NODE_VERSION),
+# the build, start command, free plan and /api/health check for you.
 #
 # Optional environment variables:
-# FROSTFORM_API_KEY=your-secret-key`;
+# FROSTFORM_API_KEY=your-secret-key
+#
+# Existing service on an older Node.js? In Render: Environment >
+# NODE_VERSION = 26 > Save, then Manual Deploy > Deploy latest commit.`;
 
 const RENDER_DEPLOY_URL = `https://render.com/deploy?repo=${REPO_URL}`;
 
@@ -405,8 +408,10 @@ export default function Agents() {
               <h3><Sparkles size={16} /> Render</h3>
               <p>
                 The repo includes <code className="agents-inline">render.yaml</code>. Connect the repo in Render and
-                pick <strong>New &gt; Blueprint</strong>; the health check is <code className="agents-inline">/api/health</code>.
-                The Blueprint uses Render&apos;s free instance type.
+                pick <strong>New &gt; Blueprint</strong>; it sets Node.js 26, the build, the start command and the{' '}
+                <code className="agents-inline">/api/health</code> check. The Blueprint uses Render&apos;s free instance type.
+                Existing services on an older Node.js: set <code className="agents-inline">NODE_VERSION</code> to{' '}
+                <code className="agents-inline">26</code> in the Render dashboard, then redeploy.
               </p>
               <a className="btn btn--outline" href={RENDER_DEPLOY_URL} target="_blank" rel="noreferrer">
                 Deploy to Render <ArrowUpRight size={15} />

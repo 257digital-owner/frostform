@@ -7,8 +7,10 @@ services:
     startCommand: npm start
     healthCheckPath: /api/health
     envVars:
+      # Node.js 26 (set NODE_VERSION to 26 in the Render dashboard for
+      # services created before this value was added).
       - key: NODE_VERSION
-        sync: false
+        value: "26"
       # Require Authorization: Bearer <key> or X-API-Key on /api/* and /mcp.
       - key: FROSTFORM_API_KEY
         sync: false

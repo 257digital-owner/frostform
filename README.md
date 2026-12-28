@@ -203,7 +203,14 @@ remove the `headers` block and replace the URL with your own server.
 - **Render**: [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/257digital-owner/frostform)
   One click creates a Blueprint from `render.yaml` on Render's free instance type.
   Or create a **New > Blueprint** in the Render Dashboard and pick the repo;
-  `render.yaml` sets `npm ci`, `npm start` and the `/api/health` check.
+  `render.yaml` sets Node.js 26 (`NODE_VERSION`), `npm ci`, `npm start` and the
+  `/api/health` check.
+  For a service created before Node.js 26 was set in `render.yaml`, open the
+  service in Render, go to **Environment**, set `NODE_VERSION` to `26`, save,
+  then click **Manual Deploy > Deploy latest commit**. Blueprint sync also
+  applies the new value.
+  After the redeploy, check that `/api/health` returns `200` and its `node`
+  field starts with `v26.`.
   Hosted endpoint: `https://frostform-api.onrender.com` (REST API and remote MCP).
   The hosted endpoint requires `FROSTFORM_API_KEY` for `/api/*` and `/mcp`.
   `/api/health` and `/api/openapi.json` stay open.
@@ -218,6 +225,7 @@ remove the `headers` block and replace the URL with your own server.
 | `FROSTFORM_SITE_URL` | `https://257digital-owner.github.io/frostform` | Studio URL used in links returned to agents. |
 | `FROSTFORM_CORS_ORIGIN` | `*` | Browser origin allowed to call the API. |
 | `FROSTFORM_OUTPUT_DIR` | system temp folder `frostform` | Local stdio MCP: folder for saved files. |
+| `NODE_VERSION` | `26` (Render Blueprint) | Node.js version that Render installs. `render.yaml` sets `26`; for an existing service set it in the Render dashboard and redeploy. |
 
 Server code lives in `server/`: `engine.ts` (Node wrapper around `src/three`),
 `image.ts` (headless image decoding with Sharp), `mcp.ts` (tool definitions),

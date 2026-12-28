@@ -176,7 +176,7 @@ function openApiDocument(base: string) {
           responses: {
             '200': {
               description: 'Service is running',
-              content: { 'application/json': { schema: { type: 'object', properties: { status: { type: 'string' }, service: { type: 'string' }, version: { type: 'string' } } } } },
+              content: { 'application/json': { schema: { type: 'object', properties: { status: { type: 'string' }, service: { type: 'string' }, version: { type: 'string' }, node: { type: 'string', description: 'Node.js runtime version, for example v26.0.0' }, time: { type: 'string' } } } } },
             },
           },
         },
@@ -406,7 +406,7 @@ export function createFrostformHttpServer(): http.Server {
         sendJson(res, 405, { error: 'Method not allowed. Use GET.' }, { Allow: 'GET' });
         return;
       }
-      sendJson(res, 200, { status: 'ok', service: SERVICE, version: API_VERSION, time: new Date().toISOString() });
+      sendJson(res, 200, { status: 'ok', service: SERVICE, version: API_VERSION, node: process.version, time: new Date().toISOString() });
       return;
     }
 
