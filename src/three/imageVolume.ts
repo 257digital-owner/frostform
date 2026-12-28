@@ -46,6 +46,8 @@ interface ViewSampler {
 }
 
 /** Drop tiny detached pieces (sparkles, particles) so only the subject shapes the form. */
+// 8-way connectivity keeps thin held items (bows, staffs, arrow fletching) attached
+// to the hand or shoulder even when they touch only at a diagonal.
 function cleanIslands(mask: Uint8Array, cols: number, rows: number): void {
   const total = cols * rows;
   const label = new Int32Array(total).fill(-1);
@@ -64,16 +66,20 @@ function cleanIslands(mask: Uint8Array, cols: number, rows: number): void {
       size += 1;
       const r = Math.floor(p / cols);
       const c = p - r * cols;
-      const visit = (j: number) => {
-        if (mask[j] && label[j] === -1) {
-          label[j] = id;
-          stack[top++] = j;
+      for (let dr = -1; dr <= 1; dr++) {
+        const nr = r + dr;
+        if (nr < 0 || nr >= rows) continue;
+        for (let dc = -1; dc <= 1; dc++) {
+          if (dr === 0 && dc === 0) continue;
+          const nc = c + dc;
+          if (nc < 0 || nc >= cols) continue;
+          const j = nr * cols + nc;
+          if (mask[j] && label[j] === -1) {
+            label[j] = id;
+            stack[top++] = j;
+          }
         }
-      };
-      if (c > 0) visit(p - 1);
-      if (c < cols - 1) visit(p + 1);
-      if (r > 0) visit(p - cols);
-      if (r < rows - 1) visit(p + cols);
+      }
     }
     sizes.push(size);
     filled += size;
