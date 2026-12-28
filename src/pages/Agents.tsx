@@ -184,6 +184,7 @@ export default function Agents() {
   const codeProps = { copiedKey, onCopy: copy };
 
   return (
+    <>
     <main className="agents-page" id="main-content" tabIndex={-1}>
       <section className="agents-hero">
         <div className="agents-hero__glow" aria-hidden="true" />
@@ -471,8 +472,8 @@ export default function Agents() {
           </div>
         </div>
       </section>
-
-      <Footer />
     </main>
+    <Footer />
+    </>
   );
 }
