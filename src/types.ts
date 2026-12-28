@@ -21,6 +21,13 @@ export type ShapeFamily =
   | 'train'
   | 'plane';
 
+export interface ImageViewModel {
+  cols: number;
+  rows: number;
+  /** Base64 of cols × rows cells with 4 bytes each: r, g, b and coverage (0 = empty). */
+  cells: string;
+}
+
 export interface ImageModelData {
   cols: number;
   rows: number;
@@ -28,6 +35,11 @@ export interface ImageModelData {
   cutout: boolean;
   /** Base64 of cols × rows cells with 4 bytes each: r, g, b and depth (0 = empty). */
   cells: string;
+  /**
+   * Orthographic turnaround views that carve a true 3D volume with the front view.
+   * The side view faces right (nose to the right). The back view is optional.
+   */
+  views?: { side: ImageViewModel; back?: ImageViewModel };
 }
 
 export type ModelStyle = 'realistic' | 'clay' | 'lowpoly' | 'cute' | 'scifi';

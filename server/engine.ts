@@ -5,6 +5,7 @@ import { analyzeImage, parseImageInput, type ParsedImage } from './image';
 import { decodeRecipe, encodeRecipe, type RecipeMeta } from './recipe';
 import { buildModel, computeStats, disposeModel, generateModelSpec } from '../src/three/procedural';
 import { build3MF, buildBinarySTL, buildOBJ, collectCadTriangles } from '../src/three/exportCad';
+import { hasTurnaroundViews } from '../src/three/imageGrid';
 import { slugify } from '../src/three/exportGlb';
 
 /**
@@ -425,9 +426,9 @@ async function buildArtifact(opts: NormalizedOptions, spec: ModelSpec, format: O
       const result = (await exporter.parseAsync(root, { binary: true, onlyVisible: true })) as ArrayBuffer;
       bytes = new Uint8Array(result);
     } else {
-      if (spec.family === 'relief' && spec.imageModel) {
-        // Image models stand upright in the viewer. Lay them flat for CAD so the image
-        // sits on the print bed, matching the studio export.
+      if (spec.family === 'relief' && spec.imageModel && !hasTurnaroundViews(spec.imageModel)) {
+        // Image reliefs stand upright in the viewer. Lay them flat for CAD so the image
+        // sits on the print bed, matching the studio export. Turnaround 3D forms stay upright.
         root.rotation.x = -Math.PI / 2;
         root.updateMatrixWorld(true);
       }

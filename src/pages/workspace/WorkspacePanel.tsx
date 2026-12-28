@@ -8,7 +8,7 @@ import {
 } from '../../data';
 import type { ModelStyle, ReliefStyle, RigArchetype } from '../../types';
 import { RIG_ARCHETYPES } from '../../three/rig';
-import { formatBytes, isLikelyImage, type ImageInput } from './imagePalette';
+import { formatBytes, type ImageInputs, type ImageViewKind } from './imagePalette';
 
 export type GenMode = 'text' | 'image' | 'agent' | 'sprite';
 
@@ -22,7 +22,7 @@ const SPRITE_PROMPTS = [
 
 const MODE_COPY: Record<GenMode, { title: string; badge: string; note: string }> = {
   text: { title: '3D Model', badge: 'Frostform Detail', note: 'Turn a prompt or image into a textured, export-ready 3D asset.' },
-  image: { title: '3D Model', badge: 'Frostform Detail', note: 'Turn your image into a solid 3D relief in its shape and colors. Pick a relief look, cut the background out or keep the full frame, and set the print size.' },
+  image: { title: '3D Model', badge: 'Frostform Detail', note: 'Turn one image into a solid 3D relief, or add front, side and back views to fuse into a true 3D form with the sprite colors.' },
   agent: { title: '3D Model', badge: 'Frostform Detail', note: 'Turn a prompt or image into a textured, export-ready 3D asset.' },
   sprite: { title: 'Sprite Studio', badge: 'Rig v1', note: 'Generate a rigged character with working arms and legs. Export sprite sheets and animated GLB.' },
 };
@@ -40,10 +40,12 @@ interface WorkspacePanelProps {
   onTextureChange: (value: boolean) => void;
   hd: boolean;
   onHdChange: (value: boolean) => void;
-  imageInput: ImageInput | null;
-  imageLoading: boolean;
-  onImageFile: (file: File) => void;
-  onClearImage: () => void;
+  imageInputs: ImageInputs;
+  imageLoading: ImageViewKind | 'sheet' | null;
+  onImageDrop: (files: File[]) => void;
+  onViewFile: (view: ImageViewKind, file: File) => void;
+  onClearView: (view: ImageViewKind) => void;
+  onTurnaroundSheet: (file: File) => void;
   imageOptions: { style: ReliefStyle; depth: number; removeBackground: boolean };
   onImageOptionsChange: (patch: Partial<{ style: ReliefStyle; depth: number; removeBackground: boolean }>) => void;
   rigType: 'auto' | RigArchetype;
@@ -85,25 +87,79 @@ function ToggleRow({
 export function WorkspacePanel({
   mode, onModeChange, prompt, onPromptChange, style, onStyleChange,
   engine, onEngineChange, texture, onTextureChange, hd, onHdChange,
-  imageInput, imageLoading, onImageFile, onClearImage, imageOptions, onImageOptionsChange,
+  imageInputs, imageLoading, onImageDrop, onViewFile, onClearView, onTurnaroundSheet,
+  imageOptions, onImageOptionsChange,
   rigType, onRigTypeChange, generating, onGenerate,
 }: WorkspacePanelProps) {
-  const fileRef = useRef<HTMLInputElement>(null);
+  const frontRef = useRef<HTMLInputElement>(null);
+  const sideRef = useRef<HTMLInputElement>(null);
+  const backRef = useRef<HTMLInputElement>(null);
+  const sheetRef = useRef<HTMLInputElement>(null);
   const [dragOver, setDragOver] = useState(false);
   const activeEngine = ENGINE_OPTIONS.find((e) => e.id === engine) ?? ENGINE_OPTIONS[0];
   const copy = MODE_COPY[mode];
-
-  const handleFiles = (files: FileList | null) => {
-    const list = Array.from(files ?? []);
-    const file = list.find(isLikelyImage) ?? list[0];
-    if (file) onImageFile(file);
-  };
+  const front = imageInputs.front;
+  const side = imageInputs.side;
+  const back = imageInputs.back;
+  const hasTurnaround = Boolean(side);
+  const loadingAll = imageLoading === 'sheet' || (imageLoading === 'front' && !front);
 
   const onDrop = (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault();
     event.stopPropagation();
     setDragOver(false);
-    handleFiles(event.dataTransfer.files);
+    onImageDrop(Array.from(event.dataTransfer.files));
+  };
+
+  const pickView = (view: ImageViewKind) => {
+    if (view === 'front') frontRef.current?.click();
+    else if (view === 'side') sideRef.current?.click();
+    else backRef.current?.click();
+  };
+
+  const renderViewSlot = (view: 'side' | 'back') => {
+    const input = imageInputs[view];
+    const loading = imageLoading === view;
+    const title = view === 'side' ? 'Side view' : 'Back view';
+    const note = view === 'side' ? 'Facing right · builds 3D' : 'Optional · mirrors front';
+    if (input) {
+      return (
+        <div className="ws-view-slot is-filled">
+          <button
+            type="button"
+            className="ws-view-slot__thumb"
+            onClick={() => pickView(view)}
+            title={`Replace ${view} view`}
+            aria-label={`Replace ${view} view`}
+          >
+            {loading ? <LoaderCircle size={18} className="ws-spin" /> : <img src={input.dataUrl} alt={`${title} reference`} />}
+          </button>
+          <span className="ws-view-slot__tag">{view === 'side' ? 'Side' : 'Back'}</span>
+          <button
+            type="button"
+            className="ws-view-slot__remove"
+            aria-label={`Remove ${view} view`}
+            onClick={() => onClearView(view)}
+          >
+            <X size={13} />
+          </button>
+        </div>
+      );
+    }
+    return (
+      <button
+        type="button"
+        className="ws-view-slot"
+        onClick={() => pickView(view)}
+        aria-label={`Add ${title}`}
+      >
+        <span className="ws-view-slot__icon">
+          {loading ? <LoaderCircle size={16} className="ws-spin" /> : view === 'side' ? <Images size={16} /> : <ImagePlus size={16} />}
+        </span>
+        <strong>{title}</strong>
+        <small>{loading ? 'Reading view…' : note}</small>
+      </button>
+    );
   };
 
   const surprise = () => {
@@ -178,50 +234,25 @@ export function WorkspacePanel({
         {mode === 'image' && (
           <section className="ws-field">
             <div className="ws-field__label">
-              <span>Reference image</span>
-              <small>PNG · JPG · WebP · HEIC</small>
+              <span>Reference views</span>
+              <small>{hasTurnaround ? 'True 3D form' : front ? 'Relief · add side for 3D' : 'PNG · JPG · WebP · HEIC'}</small>
             </div>
-            {imageLoading ? (
+            {loadingAll ? (
               <div className="ws-dropzone is-loading" role="status" aria-live="polite">
                 <span className="ws-dropzone__icon"><LoaderCircle size={20} className="ws-spin" /></span>
-                <strong>Reading image…</strong>
-                <small>Converting HEIC photos and reading the image shape</small>
+                <strong>{imageLoading === 'sheet' ? 'Reading turnaround sheet…' : 'Reading image…'}</strong>
+                <small>{imageLoading === 'sheet' ? 'Splitting the front, side and back frames' : 'Converting HEIC photos and reading the image shape'}</small>
               </div>
-            ) : imageInput ? (
-              <div className="ws-upload-preview">
-                <button
-                  type="button"
-                  className="ws-upload-preview__img"
-                  onClick={() => fileRef.current?.click()}
-                  title="Click to replace image"
-                  aria-label="Replace image"
-                >
-                  <img src={imageInput.dataUrl} alt="Uploaded reference" />
-                </button>
-                <div className="ws-upload-preview__meta">
-                  <strong title={imageInput.name}>{imageInput.name}</strong>
-                  <small>{formatBytes(imageInput.size)} · {imageInput.width} × {imageInput.height}</small>
-                  <div className="ws-palette" aria-label="Extracted color palette">
-                    {imageInput.colors.map((color, i) => (
-                      <span key={`${color}-${i}`} style={{ background: color }} title={color} />
-                    ))}
-                    <em>Palette locked</em>
-                  </div>
-                </div>
-                <button type="button" className="ws-upload-preview__remove" aria-label="Remove image" onClick={onClearImage}>
-                  <X size={15} />
-                </button>
-              </div>
-            ) : (
+            ) : !front ? (
               <div
                 className={`ws-dropzone${dragOver ? ' is-dragover' : ''}`}
                 role="button"
                 tabIndex={0}
-                onClick={() => fileRef.current?.click()}
+                onClick={() => pickView('front')}
                 onKeyDown={(event) => {
                   if (event.key === 'Enter' || event.key === ' ') {
                     event.preventDefault();
-                    fileRef.current?.click();
+                    pickView('front');
                   }
                 }}
                 onDragOver={(event) => {
@@ -234,63 +265,149 @@ export function WorkspacePanel({
                 onDrop={onDrop}
               >
                 <span className="ws-dropzone__icon"><Upload size={20} /></span>
-                <strong>Drop an image here, or click to upload</strong>
-                <small>Solid 3D model from the image shape and colors · max 20 MB</small>
-                <small className="ws-dropzone__hint">Tip: drop an image anywhere in Studio, or paste with Ctrl+V</small>
+                <strong>Drop front, side and back views, or click to upload</strong>
+                <small>One image makes a relief · add a side view to build a true 3D form</small>
+                <small className="ws-dropzone__hint">Drop 1–3 images at once. Side view should face right.</small>
               </div>
+            ) : (
+              <>
+                <div className="ws-upload-preview">
+                  <button
+                    type="button"
+                    className="ws-upload-preview__img"
+                    onClick={() => pickView('front')}
+                    title="Click to replace the front view"
+                    aria-label="Replace front view"
+                  >
+                    <img src={front.dataUrl} alt="Front view reference" />
+                  </button>
+                  <div className="ws-upload-preview__meta">
+                    <strong title={front.name}>{front.name}</strong>
+                    <small>Front view · {formatBytes(front.size)} · {front.width} × {front.height}</small>
+                    <div className="ws-palette" aria-label="Extracted color palette">
+                      {front.colors.map((color, i) => (
+                        <span key={`${color}-${i}`} style={{ background: color }} title={color} />
+                      ))}
+                      <em>Palette locked</em>
+                    </div>
+                  </div>
+                  <button type="button" className="ws-upload-preview__remove" aria-label="Remove front view" onClick={() => onClearView('front')}>
+                    <X size={15} />
+                  </button>
+                </div>
+                <div className="ws-views">
+                  {renderViewSlot('side')}
+                  {renderViewSlot('back')}
+                </div>
+                {hasTurnaround ? (
+                  <div className="ws-turnaround-note">
+                    <Box size={14} />
+                    <span>
+                      <strong>True 3D form ready</strong>
+                      Front, side{back ? ' and back' : ''} views fuse into one solid volume. Use the same height and pose in every view.
+                    </span>
+                  </div>
+                ) : (
+                  <p className="ws-views-hint">Add a side view to build a true 3D form. With front only, Frostform makes a relief.</p>
+                )}
+              </>
             )}
             <input
-              ref={fileRef}
+              ref={frontRef}
+              type="file"
+              accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.avif,.bmp,.heic,.heif"
+              multiple
+              hidden
+              onChange={(event) => {
+                const list = Array.from(event.target.files ?? []);
+                event.target.value = '';
+                if (list.length) onImageDrop(list);
+              }}
+            />
+            <input
+              ref={sideRef}
               type="file"
               accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.avif,.bmp,.heic,.heif"
               hidden
               onChange={(event) => {
-                handleFiles(event.target.files);
+                const file = event.target.files?.[0];
                 event.target.value = '';
+                if (file) onViewFile('side', file);
               }}
             />
-            {imageInput && (
+            <input
+              ref={backRef}
+              type="file"
+              accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.avif,.bmp,.heic,.heif"
+              hidden
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = '';
+                if (file) onViewFile('back', file);
+              }}
+            />
+            <input
+              ref={sheetRef}
+              type="file"
+              accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.avif,.bmp,.heic,.heif"
+              hidden
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = '';
+                if (file) onTurnaroundSheet(file);
+              }}
+            />
+            {!loadingAll && (
+              <button type="button" className="ws-sheet-link" onClick={() => sheetRef.current?.click()}>
+                <Images size={13} /> {front ? 'Replace with an 8-view sprite turnaround sheet' : 'Use an 8-view sprite turnaround sheet'}
+              </button>
+            )}
+            {front && (
               <div className="ws-field ws-field--sub">
-                <div className="ws-field__label">
-                  <span>Relief look</span>
-                  <small>{imageOptions.style === 'flat' ? 'Thin plaque' : 'Deep sculpt'}</small>
-                </div>
-                <div className="ws-segment" role="group" aria-label="Relief style">
-                  <button
-                    type="button"
-                    className={imageOptions.style === 'sculpted' ? 'is-active' : ''}
-                    aria-pressed={imageOptions.style === 'sculpted'}
-                    onClick={() => onImageOptionsChange({ style: 'sculpted' })}
-                  >
-                    Sculpted
-                  </button>
-                  <button
-                    type="button"
-                    className={imageOptions.style === 'flat' ? 'is-active' : ''}
-                    aria-pressed={imageOptions.style === 'flat'}
-                    onClick={() => onImageOptionsChange({ style: 'flat' })}
-                  >
-                    Flat plaque
-                  </button>
-                </div>
-                <label className="ws-range">
-                  <span>Depth</span>
-                  <input
-                    type="range"
-                    min={0.4}
-                    max={2}
-                    step={0.1}
-                    value={imageOptions.depth}
-                    disabled={imageOptions.style === 'flat'}
-                    onChange={(event) => onImageOptionsChange({ depth: Number(event.target.value) })}
-                    aria-label="Relief depth"
-                  />
-                  <em>{imageOptions.depth.toFixed(1)}×</em>
-                </label>
+                {!hasTurnaround && (
+                  <>
+                    <div className="ws-field__label">
+                      <span>Relief look</span>
+                      <small>{imageOptions.style === 'flat' ? 'Thin plaque' : 'Deep sculpt'}</small>
+                    </div>
+                    <div className="ws-segment" role="group" aria-label="Relief style">
+                      <button
+                        type="button"
+                        className={imageOptions.style === 'sculpted' ? 'is-active' : ''}
+                        aria-pressed={imageOptions.style === 'sculpted'}
+                        onClick={() => onImageOptionsChange({ style: 'sculpted' })}
+                      >
+                        Sculpted
+                      </button>
+                      <button
+                        type="button"
+                        className={imageOptions.style === 'flat' ? 'is-active' : ''}
+                        aria-pressed={imageOptions.style === 'flat'}
+                        onClick={() => onImageOptionsChange({ style: 'flat' })}
+                      >
+                        Flat plaque
+                      </button>
+                    </div>
+                    <label className="ws-range">
+                      <span>Depth</span>
+                      <input
+                        type="range"
+                        min={0.4}
+                        max={2}
+                        step={0.1}
+                        value={imageOptions.depth}
+                        disabled={imageOptions.style === 'flat'}
+                        onChange={(event) => onImageOptionsChange({ depth: Number(event.target.value) })}
+                        aria-label="Relief depth"
+                      />
+                      <em>{imageOptions.depth.toFixed(1)}×</em>
+                    </label>
+                  </>
+                )}
                 <div className="ws-toggles">
                   <ToggleRow
                     title="Remove background"
-                    note="Cut the subject out; turn off to keep the whole frame"
+                    note={hasTurnaround ? 'Cuts every view to its silhouette for the 3D form' : 'Cut the subject out; turn off to keep the whole frame'}
                     checked={imageOptions.removeBackground}
                     onChange={(value) => onImageOptionsChange({ removeBackground: value })}
                   />

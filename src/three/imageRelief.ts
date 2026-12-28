@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { ModelSpec } from '../types';
 import { M, put, cylGeo, torusGeo, rboxGeo } from './core';
+import { buildImageVolume } from './imageVolume';
 
 type Builder = (spec: ModelSpec) => THREE.Group;
 type P = [number, number, number];
@@ -39,6 +40,12 @@ function fallbackPlaque(spec: ModelSpec): THREE.Group {
 export const buildImageRelief: Builder = (spec) => {
   const data = spec.imageModel;
   if (!data) return fallbackPlaque(spec);
+
+  // Front, side and back views fuse into a true 3D volume instead of a single-view relief.
+  if (data.views?.side) {
+    const volume = buildImageVolume(spec, data);
+    if (volume) return volume;
+  }
 
   const { cols, rows, cutout } = data;
   const bytes = decodeCells(data.cells);

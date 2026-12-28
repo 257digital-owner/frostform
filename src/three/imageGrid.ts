@@ -114,6 +114,11 @@ function bytesToBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
+/** True when the image data holds side/back views for a fused 3D form. */
+export function hasTurnaroundViews(data: ImageModelData | undefined): boolean {
+  return Boolean(data?.views?.side);
+}
+
 export function gridSizeFor(width: number, height: number, maxGrid = 128): { cols: number; rows: number } {
   const grid = Math.min(256, Math.max(24, Math.round(maxGrid)));
   const aspect = width / Math.max(1, height);

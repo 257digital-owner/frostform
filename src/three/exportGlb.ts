@@ -3,6 +3,7 @@ import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
 import type { ModelSpec } from '../types';
 import { buildModel, disposeModel } from './procedural';
 import { build3MF, buildBinarySTL, buildOBJ, collectCadTriangles } from './exportCad';
+import { hasTurnaroundViews } from './imageGrid';
 
 export type ExportFormat = 'GLB' | 'STL' | 'OBJ' | '3MF';
 
@@ -45,9 +46,10 @@ export async function exportModel(spec: ModelSpec, format: ExportFormat): Promis
       return { filename };
     }
 
-    if (spec.family === 'relief' && spec.imageModel) {
-      // Image models stand upright in the viewer. Lay them flat for CAD so the image
-      // sits on the print bed and fills the full 100 mm footprint.
+    if (spec.family === 'relief' && spec.imageModel && !hasTurnaroundViews(spec.imageModel)) {
+      // Image reliefs stand upright in the viewer. Lay them flat for CAD so the image
+      // sits on the print bed and fills the full 100 mm footprint. Turnaround forms
+      // are true 3D models and keep their standing pose.
       root.rotation.x = -Math.PI / 2;
       root.updateMatrixWorld(true);
     }

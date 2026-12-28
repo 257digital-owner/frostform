@@ -44,12 +44,13 @@ export function ImageTo3DSection() {
             <span className="grad-text">3D models</span>
           </h2>
           <p className="section-lead">
-            Upload a reference image. Frostform reads its shape and colors and turns it into a
-            solid, orbitable 3D relief that you can inspect, export or refine.
+            Upload one reference image for a solid 3D relief, or upload front, side and back
+            views of a sprite to fuse into a true 3D form. Frostform reads the shape and colors,
+            then builds an orbitable model you can inspect, export or refine.
           </p>
           <ul className="check-list">
             <li><Check size={15} /> Upload a photo, sketch or concept art</li>
-            <li><Check size={15} /> Solid 3D relief in the image&apos;s shape and colors</li>
+            <li><Check size={15} /> Front, side and back views build a true 3D form</li>
             <li><Check size={15} /> Orbit, switch shading and export GLB, STL or 3MF</li>
             <li><Check size={15} /> Print files fill the full 100 mm and sit flat on the bed</li>
           </ul>

@@ -1,6 +1,8 @@
 import type { ImageModelData } from '../../types';
 import { buildImageModel, gridSizeFor, makeImagePalette } from '../../three/imageGrid';
 
+export type ImageViewKind = 'front' | 'side' | 'back';
+
 export interface ImageInput {
   dataUrl: string;
   name: string;
@@ -10,6 +12,16 @@ export interface ImageInput {
   colors: [string, string, string];
   model: ImageModelData;
 }
+
+export interface ImageInputs {
+  front: ImageInput | null;
+  side: ImageInput | null;
+  back: ImageInput | null;
+}
+
+/** Frame order inside the 8-view sprite turnaround sheet (Front, Left, Back, Right). */
+const TURNAROUND_COLS = 8;
+const TURNAROUND_FRAME: Record<ImageViewKind, number> = { front: 0, side: 6, back: 4 };
 
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
 const IMAGE_EXTENSION = /\.(png|jpe?g|jfif|webp|gif|bmp|avif|svg|heic|heif)$/i;
@@ -129,11 +141,12 @@ function analyzeImage(
   return buildImageModel(px, cols, rows, removeBackground);
 }
 
-export function imageTitleFromName(name: string): string {
+export function imageTitleFromName(name: string, turnaround = false): string {
   const clean = name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
-  if (!clean) return 'Image Relief';
+  const suffix = turnaround ? '3D' : 'Relief';
+  if (!clean) return `Image ${suffix}`;
   const titled = clean.replace(/\b[a-z]/g, (ch) => ch.toUpperCase());
-  return /relief$/i.test(titled) ? titled : `${titled} Relief`;
+  return new RegExp(`${suffix}$`, 'i').test(titled) ? titled : `${titled} ${suffix}`;
 }
 
 export async function readImageFile(
@@ -208,6 +221,70 @@ export async function readImageFile(
     colors,
     model,
   };
+}
+
+function canvasFile(canvas: HTMLCanvasElement, name: string): Promise<File> {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      if (!blob) {
+        reject(new Error('This image could not be processed. Try a PNG, JPG or WebP file.'));
+        return;
+      }
+      resolve(new File([blob], name, { type: 'image/png' }));
+    }, 'image/png');
+  });
+}
+
+/**
+ * Read the 8-view sprite turnaround sheet and split it into front, side and back views.
+ * Front is frame 0, side is frame 6 (facing right) and back is frame 4. Returns null when
+ * the image is not a wide single-row turnaround strip.
+ */
+export async function readTurnaroundSheet(
+  file: File,
+  options: { maxGrid?: number; removeBackground?: boolean } = {},
+): Promise<ImageInputs | null> {
+  if (file.size === 0) throw new Error('That image file is empty.');
+  if (file.size > MAX_FILE_BYTES) throw new Error('That image is larger than 20 MB.');
+  if (!isLikelyImage(file)) {
+    throw new Error('Please choose an image file (PNG, JPG, WebP, GIF or HEIC).');
+  }
+  const { img } = await decodeUpload(file);
+  if (!img.width || !img.height) throw new Error('This image has no visible size.');
+  const aspect = img.width / img.height;
+  if (aspect < 5.5 || aspect > 10.5) return null;
+  const cellW = Math.floor(img.width / TURNAROUND_COLS);
+  const cellH = img.height;
+  if (cellW < 8) return null;
+
+  const base = file.name.replace(/\.[^.]+$/, '')
+    .replace(/[-_ ]?(turnaround|sheet)$/i, '')
+    .replace(/[-_]+/g, '-').replace(/^-+|-+$/g, '') || 'sprite';
+  const result: ImageInputs = { front: null, side: null, back: null };
+  for (const view of ['front', 'side', 'back'] as const) {
+    const canvas = document.createElement('canvas');
+    canvas.width = cellW;
+    canvas.height = cellH;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) throw new Error('Your browser could not process images.');
+    ctx.drawImage(img, TURNAROUND_FRAME[view] * cellW, 0, cellW, cellH, 0, 0, cellW, cellH);
+    // Drop the soft ground shadow so only the sprite becomes a silhouette.
+    const frame = ctx.getImageData(0, 0, cellW, cellH);
+    const data = frame.data;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] < 128) {
+        data[i] = 0;
+        data[i + 1] = 0;
+        data[i + 2] = 0;
+        data[i + 3] = 0;
+      }
+    }
+    ctx.putImageData(frame, 0, 0);
+    const sliceName = view === 'front' ? `${base}.png` : `${base}-${view}.png`;
+    const slice = await canvasFile(canvas, sliceName);
+    result[view] = await readImageFile(slice, options);
+  }
+  return result;
 }
 
 /** Re-run the mask and depth grid from the stored preview image after an option change. */

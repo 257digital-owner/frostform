@@ -17,7 +17,7 @@ import { RIG_CLIP_INFO, RIG_JOINTS, detectArchetype, type RigClipName } from '..
 import { WorkspacePanel, type GenMode } from './workspace/WorkspacePanel';
 import { WorkspaceHistory } from './workspace/WorkspaceHistory';
 import { SpriteModal } from './workspace/SpriteModal';
-import { imageTitleFromName, isLikelyImage, readImageFile, reanalyzeImage, type ImageInput } from './workspace/imagePalette';
+import { imageTitleFromName, isLikelyImage, readImageFile, readTurnaroundSheet, reanalyzeImage, type ImageInputs, type ImageViewKind } from './workspace/imagePalette';
 
 interface GenStep {
   at: number;
@@ -92,10 +92,10 @@ export default function Workspace() {
   const [engine, setEngine] = useState('flagship');
   const [texture, setTexture] = useState(true);
   const [hd, setHd] = useState(true);
-  const [imageInput, setImageInput] = useState<ImageInput | null>(null);
-  const [imageLoading, setImageLoading] = useState(false);
+  const [imageInputs, setImageInputs] = useState<ImageInputs>({ front: null, side: null, back: null });
+  const [imageLoading, setImageLoading] = useState<ImageViewKind | 'sheet' | null>(null);
   const [dropActive, setDropActive] = useState(false);
-  const imageJobRef = useRef(0);
+  const imageJobsRef = useRef<Record<ImageViewKind, number>>({ front: 0, side: 0, back: 0 });
   const [imageOptions, setImageOptions] = useState<{ style: ReliefStyle; depth: number; removeBackground: boolean }>({
     style: 'sculpted', depth: 1, removeBackground: true,
   });
@@ -148,39 +148,100 @@ export default function Workspace() {
     }
   }, [selectedModel.id, selectedModel.rig]);
 
-  const handleImageFile = useCallback(async (file: File) => {
-    const job = imageJobRef.current + 1;
-    imageJobRef.current = job;
-    setImageLoading(true);
+  const loadViewFile = useCallback(async (view: ImageViewKind, file: File): Promise<boolean> => {
+    const job = imageJobsRef.current[view] + 1;
+    imageJobsRef.current[view] = job;
+    setImageLoading(view);
     try {
       const result = await readImageFile(file, { removeBackground: imageOptions.removeBackground });
-      if (imageJobRef.current !== job) return;
-      setImageInput(result);
+      if (imageJobsRef.current[view] !== job) return false;
+      setImageInputs((prev) => ({ ...prev, [view]: result }));
       setMode('image');
-      showToast(`Palette locked from ${file.name}.`, 'success');
+      const label = view === 'front' ? 'Front view' : view === 'side' ? 'Side view' : 'Back view';
+      showToast(`${label} loaded from ${file.name}.`, 'success');
+      return true;
     } catch (error) {
-      if (imageJobRef.current !== job) return;
-      showToast(error instanceof Error ? error.message : 'Could not read that image.', 'error');
+      if (imageJobsRef.current[view] === job) {
+        showToast(error instanceof Error ? error.message : 'Could not read that image.', 'error');
+      }
+      return false;
     } finally {
-      if (imageJobRef.current === job) setImageLoading(false);
+      if (imageJobsRef.current[view] === job) {
+        setImageLoading((current) => (current === view ? null : current));
+      }
     }
-  }, [showToast, imageOptions.removeBackground]);
+  }, [imageOptions.removeBackground, showToast]);
+
+  const handleViewFile = useCallback((view: ImageViewKind, file: File) => {
+    void loadViewFile(view, file);
+  }, [loadViewFile]);
+
+  // Dropping one to three images fills the next empty slots in order: front, side, back.
+  const handleImageDrop = useCallback((files: File[]) => {
+    const images = files.filter(isLikelyImage);
+    if (images.length === 0) {
+      showToast('Please drop PNG, JPG, WebP or HEIC images.', 'error');
+      return;
+    }
+    const empty = (['front', 'side', 'back'] as const).filter((view) => !imageInputs[view]);
+    if (empty.length === 0) {
+      showToast('All three views are set. Click a view to replace it.', 'default');
+      return;
+    }
+    const jobs: [ImageViewKind, File][] = images
+      .slice(0, empty.length)
+      .map((file, index) => [empty[index], file] as [ImageViewKind, File]);
+    if (images.length > empty.length) {
+      showToast('Only front, side and back are used. Extra images were skipped.', 'default');
+    }
+    void (async () => {
+      for (const [view, file] of jobs) await loadViewFile(view, file);
+    })();
+  }, [imageInputs, loadViewFile, showToast]);
+
+  const handleTurnaroundSheet = useCallback(async (file: File) => {
+    setImageLoading('sheet');
+    try {
+      const views = await readTurnaroundSheet(file, { removeBackground: imageOptions.removeBackground });
+      if (!views) {
+        showToast('This is not a wide 8-view sprite turnaround sheet. Upload one from the Sprites dialog, or add front, side and back images separately.', 'error');
+        return;
+      }
+      setImageInputs(views);
+      setMode('image');
+      showToast('Turnaround sheet split into front, side and back views.', 'success');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Could not read that turnaround sheet.', 'error');
+    } finally {
+      setImageLoading((current) => (current === 'sheet' ? null : current));
+    }
+  }, [imageOptions.removeBackground, showToast]);
+
+  const handleClearView = useCallback((view: ImageViewKind) => {
+    imageJobsRef.current[view] += 1;
+    setImageInputs((prev) => ({ ...prev, [view]: null }));
+  }, []);
 
   const handleImageOptionsChange = useCallback((patch: Partial<{ style: ReliefStyle; depth: number; removeBackground: boolean }>) => {
     setImageOptions((prev) => ({ ...prev, ...patch }));
-    if (patch.removeBackground !== undefined && imageInput) {
-      const job = imageJobRef.current + 1;
-      imageJobRef.current = job;
-      reanalyzeImage(imageInput, { removeBackground: patch.removeBackground })
+    const removeBackground = patch.removeBackground;
+    if (removeBackground === undefined) return;
+    const loaded = (['front', 'side', 'back'] as const).filter((view) => imageInputs[view]);
+    for (const view of loaded) {
+      const input = imageInputs[view];
+      if (!input) continue;
+      const job = imageJobsRef.current[view] + 1;
+      imageJobsRef.current[view] = job;
+      reanalyzeImage(input, { removeBackground })
         .then((model) => {
-          if (imageJobRef.current !== job) return;
-          setImageInput((prev) => (prev ? { ...prev, model } : prev));
+          if (imageJobsRef.current[view] !== job) return;
+          setImageInputs((prev) => (prev[view] ? { ...prev, [view]: { ...prev[view]!, model } } : prev));
         })
         .catch(() => {
-          if (imageJobRef.current === job) showToast('Could not update the image mask. Try another image.', 'error');
+          if (imageJobsRef.current[view] === job) showToast('Could not update the image mask. Try another image.', 'error');
         });
     }
-  }, [imageInput, showToast]);
+  }, [imageInputs, showToast]);
 
   // Accept image drops anywhere in Studio (not only on the small drop zone) and pasted images.
   useEffect(() => {
@@ -208,7 +269,7 @@ export default function Workspace() {
       const files = Array.from(event.dataTransfer?.files ?? []);
       if (files.length === 0) return;
       event.preventDefault();
-      void handleImageFile(files.find(isLikelyImage) ?? files[0]);
+      handleImageDrop(files);
     };
     const onPaste = (event: ClipboardEvent) => {
       const items = Array.from(event.clipboardData?.items ?? []);
@@ -216,7 +277,7 @@ export default function Workspace() {
       const file = imageItem?.getAsFile();
       if (!file) return;
       event.preventDefault();
-      void handleImageFile(file);
+      handleImageDrop([file]);
     };
     window.addEventListener('dragenter', onDragEnter);
     window.addEventListener('dragover', onDragOver);
@@ -230,20 +291,24 @@ export default function Workspace() {
       window.removeEventListener('drop', onDrop);
       window.removeEventListener('paste', onPaste);
     };
-  }, [handleImageFile]);
+  }, [handleImageDrop]);
 
   const handleGenerate = async () => {
     if (gen) return;
+    const front = imageInputs.front;
+    const sideView = imageInputs.side;
+    const backView = imageInputs.back;
+    const turnaround = Boolean(sideView);
 
-    if (mode === 'image' && !imageInput) {
-      showToast('Upload a reference image first.', 'error');
+    if (mode === 'image' && !front) {
+      showToast('Upload a front view image first.', 'error');
       return;
     }
 
     let effectivePrompt = prompt.trim();
-    if (mode === 'image' && !effectivePrompt && imageInput) {
-      const cleanName = imageInput.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim() || 'uploaded image';
-      effectivePrompt = `A 3D relief built from ${cleanName}`;
+    if (mode === 'image' && !effectivePrompt && front) {
+      const cleanName = front.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim() || 'uploaded image';
+      effectivePrompt = `A ${turnaround ? '3D model' : '3D relief'} built from ${cleanName}`;
     }
     if (!effectivePrompt) {
       showToast(mode === 'sprite' ? 'Describe your character first.' : 'Describe what you want to create first.', 'error');
@@ -254,10 +319,11 @@ export default function Workspace() {
     const jobId = Date.now();
     let family: ShapeFamily = jobMode === 'sprite' ? 'character' : detectFamily(effectivePrompt);
     let title: string | undefined;
-    if (jobMode === 'image' && imageInput) {
-      // The uploaded image drives the geometry: build a relief from its shape and colors.
+    if (jobMode === 'image' && front) {
+      // The uploaded views drive the geometry: one image makes a relief, front + side
+      // views carve a true 3D volume in the sprite colors.
       family = 'relief';
-      title = imageTitleFromName(imageInput.name);
+      title = imageTitleFromName(front.name, turnaround);
     }
 
     const steps = STEP_SETS[jobMode];
@@ -268,11 +334,26 @@ export default function Workspace() {
     const detail: ModelDetail = engine === 'flagship' ? 'high' : engine === 'balanced' ? 'medium' : 'low';
     // Build the real spec immediately so the viewport shows it assembling live.
     // Image models re-run the mask at the engine's grid size so fine detail survives.
-    let imageModel = jobMode === 'image' && imageInput ? imageInput.model : undefined;
+    let imageModel = jobMode === 'image' && front ? front.model : undefined;
     let relief: { style: ReliefStyle; depth: number } | undefined;
-    if (jobMode === 'image' && imageInput) {
-      const maxGrid = engine === 'flagship' ? 160 : engine === 'balanced' ? 128 : 96;
-      imageModel = await reanalyzeImage(imageInput, { maxGrid, removeBackground: imageOptions.removeBackground });
+    if (jobMode === 'image' && front) {
+      const maxGrid = turnaround
+        ? (engine === 'flagship' ? 128 : engine === 'balanced' ? 112 : 96)
+        : (engine === 'flagship' ? 160 : engine === 'balanced' ? 128 : 96);
+      const [frontModel, sideModel, backModel] = await Promise.all([
+        reanalyzeImage(front, { maxGrid, removeBackground: imageOptions.removeBackground }),
+        sideView ? reanalyzeImage(sideView, { maxGrid, removeBackground: imageOptions.removeBackground }) : Promise.resolve(null),
+        turnaround && backView ? reanalyzeImage(backView, { maxGrid, removeBackground: imageOptions.removeBackground }) : Promise.resolve(null),
+      ]);
+      imageModel = sideModel
+        ? {
+            ...frontModel,
+            views: {
+              side: { cols: sideModel.cols, rows: sideModel.rows, cells: sideModel.cells },
+              back: backModel ? { cols: backModel.cols, rows: backModel.rows, cells: backModel.cells } : undefined,
+            },
+          }
+        : frontModel;
       relief = { style: imageOptions.style, depth: imageOptions.depth };
     }
     const spec = generateModelSpec(effectivePrompt, {
@@ -282,8 +363,8 @@ export default function Workspace() {
       title,
       rig,
       detail,
-      colors: jobMode === 'image' && imageInput ? imageInput.colors : undefined,
-      imageDataUrl: jobMode === 'image' && imageInput ? imageInput.dataUrl : undefined,
+      colors: jobMode === 'image' && front ? front.colors : undefined,
+      imageDataUrl: jobMode === 'image' && front ? front.dataUrl : undefined,
       imageModel,
       relief,
     });
@@ -547,10 +628,12 @@ export default function Workspace() {
           onTextureChange={setTexture}
           hd={hd}
           onHdChange={setHd}
-          imageInput={imageInput}
+          imageInputs={imageInputs}
           imageLoading={imageLoading}
-          onImageFile={handleImageFile}
-          onClearImage={() => setImageInput(null)}
+          onImageDrop={handleImageDrop}
+          onViewFile={handleViewFile}
+          onClearView={handleClearView}
+          onTurnaroundSheet={handleTurnaroundSheet}
           imageOptions={imageOptions}
           onImageOptionsChange={handleImageOptionsChange}
           rigType={rigType}
@@ -620,7 +703,7 @@ export default function Workspace() {
             <span className="ws-stage__status"><i /> {gen ? 'Live build' : 'Live preview'}</span>
             <h1>{displaySpec.title}</h1>
             <div className="ws-stage__meta">
-              <span>{FAMILY_LABEL[displaySpec.family]}</span>
+              <span>{displaySpec.family === 'relief' && displaySpec.imageModel?.views?.side ? 'Image 3D Form' : FAMILY_LABEL[displaySpec.family]}</span>
               <span>{STYLE_OPTIONS.find((s) => s.id === displaySpec.style)?.label ?? displaySpec.style}</span>
               {gen ? (
                 <>
@@ -831,8 +914,8 @@ export default function Workspace() {
         <div className="ws-drop-overlay" role="status" aria-live="polite">
           <div className="ws-drop-overlay__card">
             <span><Upload size={26} /></span>
-            <strong>Drop image to upload</strong>
-            <small>PNG · JPG · WebP · GIF · HEIC · up to 20 MB</small>
+            <strong>Drop views to upload</strong>
+            <small>Drop 1–3 images: front, side and back · PNG · JPG · WebP · HEIC · up to 20 MB</small>
           </div>
         </div>
       )}

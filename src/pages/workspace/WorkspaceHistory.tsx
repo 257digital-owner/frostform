@@ -34,7 +34,9 @@ export function WorkspaceHistory({
   models, selectedId, selectedModel, stats, exporting, exportingFormat, open, onClose, onSelect, onDelete, onExport, onOpenSprites,
 }: WorkspaceHistoryProps) {
   const { showToast } = useApp();
-  const isImageRelief = selectedModel.family === 'relief' && Boolean(selectedModel.imageModel);
+  const isImage = selectedModel.family === 'relief' && Boolean(selectedModel.imageModel);
+  const isTurnaround = Boolean(selectedModel.imageModel?.views?.side);
+  const isImageRelief = isImage && !isTurnaround;
   const printMm = selectedModel.rescale?.sizeMm ?? 100;
   const godotFile = `res://${slugify(selectedModel.title)}.glb`;
   const godotScript = `extends Node3D
@@ -120,7 +122,7 @@ func _ready() -> void:
           {selectedModel.imageDataUrl && (
             <div className="ws-detail-ref">
               <img src={selectedModel.imageDataUrl} alt="Reference used for this model" />
-              <span>Reference image · shape and colors applied</span>
+              <span>{isTurnaround ? 'Front reference · fused into a 3D form' : 'Reference image · shape and colors applied'}</span>
             </div>
           )}
 
