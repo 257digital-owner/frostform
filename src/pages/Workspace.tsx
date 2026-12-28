@@ -77,6 +77,14 @@ const SHADING_MODES: { id: ShadingMode; label: string; icon: ReactNode }[] = [
 
 const NUMBER = new Intl.NumberFormat('en-US');
 
+function shortPrompt(text: string, max = 110): string {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  if (clean.length <= max) return clean;
+  const cut = clean.slice(0, max);
+  const space = cut.lastIndexOf(' ');
+  return `${cut.slice(0, space > 50 ? space : max).replace(/[,.;:\s]+$/, '')}…`;
+}
+
 export default function Workspace() {
   const {
     user, models, selectedId, selectedModel, addModel, selectModel, deleteModel,
@@ -561,6 +569,23 @@ export default function Workspace() {
   const initial = (user?.name || 'G').trim().charAt(0).toUpperCase();
   const displaySpec = gen ? gen.previewSpec : selectedModel;
   const activeRescale: ModelRescale = selectedModel.rescale ?? DEFAULT_RESCALE;
+  const modelKind = displaySpec.family === 'relief' && displaySpec.imageModel?.views?.side
+    ? 'Image 3D form'
+    : (FAMILY_LABEL[displaySpec.family] ?? '3D model');
+  const modelStyleLabel = STYLE_OPTIONS.find((s) => s.id === displaySpec.style)?.label ?? displaySpec.style;
+  const promptText = shortPrompt(displaySpec.prompt);
+  const modelFacts = displaySpec.rig
+    ? `Rigged ${modelKind.toLowerCase()} with ${RIG_JOINTS} joints and ${RIG_CLIP_INFO.length} animation clips`
+    : `${modelStyleLabel} ${modelKind.toLowerCase()}${selectedModel.texture ? ' with PBR textures' : ''}`;
+  const promptLine = promptText
+    ? `${displaySpec.title}: ${/[.!?…]$/.test(promptText) ? promptText : `${promptText}.`}`
+    : `${displaySpec.title}: ${modelFacts}.`;
+  const modelDescription = [
+    promptLine,
+    promptText ? `${modelFacts.charAt(0).toUpperCase()}${modelFacts.slice(1)}.` : '',
+    stats && !gen ? `${NUMBER.format(stats.triangles)} triangles and ${stats.materials} materials.` : '',
+    'Shown on a turntable.',
+  ].filter(Boolean).join(' ');
   const changeRescale = (patch: Partial<ModelRescale>) => {
     if (gen) return;
     setModelRescale(selectedModel.id, patch);
@@ -706,6 +731,7 @@ export default function Workspace() {
               animate={animate}
               clip={clip}
               interactive
+              describedBy="ws-model-description"
               onStats={setStats}
               onReady={(api) => { viewerApiRef.current = api; }}
             />
@@ -762,6 +788,7 @@ export default function Workspace() {
                 <span>{selectedModel.texture ? 'PBR 4K' : 'Untextured'}</span>
               )}
             </div>
+            <p id="ws-model-description" className="ws-stage__desc">{modelDescription}</p>
           </div>
 
           {selectedModel.rig && !gen && (

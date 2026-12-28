@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
@@ -24,6 +24,8 @@ interface ModelViewerProps {
   clip?: RigClipName;
   interactive?: boolean;
   compact?: boolean;
+  /** ID of the element that holds a short text description of the model. */
+  describedBy?: string;
   /** When set (0..1), the model assembles progressively like a live build. */
   reveal?: number;
   className?: string;
@@ -146,6 +148,7 @@ export function ModelViewer({
   clip = 'Idle',
   interactive = true,
   compact = false,
+  describedBy,
   reveal,
   className = '',
   onStats,
@@ -166,6 +169,8 @@ export function ModelViewer({
   const currentActionRef = useRef<THREE.AnimationAction | null>(null);
   const onStatsRef = useRef(onStats);
   const onReadyRef = useRef(onReady);
+  const manualOrbitRef = useRef(false);
+  const helpId = useId();
   const [failed, setFailed] = useState(false);
 
   const stateRef = useRef<{
@@ -181,9 +186,14 @@ export function ModelViewer({
     const controls = controlsRef.current;
     if (controls) {
       controls.enabled = interactive;
-      controls.autoRotate = autoRotate && interactive;
+      controls.autoRotate = autoRotate && interactive && !manualOrbitRef.current;
     }
   }, [shading, autoRotate, showGrid, showZone, animate, interactive, clip, reveal]);
+
+  // A fresh turntable toggle lets auto-rotate resume after keyboard orbit or zoom.
+  useEffect(() => {
+    manualOrbitRef.current = false;
+  }, [autoRotate]);
 
   // Initialise the renderer, scene, camera, environment and stage.
   useEffect(() => {
@@ -220,7 +230,6 @@ export function ModelViewer({
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.domElement.className = 'model-viewer__canvas';
-    renderer.domElement.setAttribute('aria-label', 'Interactive 3D model preview');
     container.appendChild(renderer.domElement);
     rendererRef.current = renderer;
 
@@ -284,6 +293,54 @@ export function ModelViewer({
     controls.autoRotate = stateRef.current.autoRotate && stateRef.current.interactive;
     controls.update();
     controlsRef.current = controls;
+
+    const rotateView = (dTheta: number, dPhi: number) => {
+      manualOrbitRef.current = true;
+      controls.autoRotate = false;
+      const offset = camera.position.clone().sub(controls.target);
+      const spherical = new THREE.Spherical().setFromVector3(offset);
+      spherical.theta += dTheta;
+      spherical.phi = THREE.MathUtils.clamp(spherical.phi + dPhi, controls.minPolarAngle, controls.maxPolarAngle);
+      offset.setFromSpherical(spherical);
+      camera.position.copy(controls.target).add(offset);
+      camera.lookAt(controls.target);
+      controls.update();
+    };
+    const zoomView = (factor: number) => {
+      manualOrbitRef.current = true;
+      controls.autoRotate = false;
+      const offset = camera.position.clone().sub(controls.target);
+      offset.setLength(THREE.MathUtils.clamp(offset.length() * factor, controls.minDistance, controls.maxDistance));
+      camera.position.copy(controls.target).add(offset);
+      camera.lookAt(controls.target);
+      controls.update();
+    };
+    const resetView = () => {
+      camera.position.set(4.4, 3.05, 5.75);
+      controls.target.set(0, 1.18, 0);
+      camera.lookAt(controls.target);
+      controls.update();
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!stateRef.current.interactive) return;
+      const step = Math.PI / 12;
+      let handled = true;
+      switch (event.key) {
+        case 'ArrowLeft': rotateView(-step, 0); break;
+        case 'ArrowRight': rotateView(step, 0); break;
+        case 'ArrowUp': rotateView(0, -step); break;
+        case 'ArrowDown': rotateView(0, step); break;
+        case '+': case '=': zoomView(0.88); break;
+        case '-': case '_': zoomView(1 / 0.88); break;
+        case 'Home': resetView(); break;
+        default: handled = false;
+      }
+      if (handled) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    renderer.domElement.addEventListener('keydown', onKeyDown);
 
     // Stage: pedestal, glow ring, shadow catcher and grid.
     const stage = new THREE.Group();
@@ -416,9 +473,10 @@ export function ModelViewer({
 
       if (controlsRef.current) {
         const controls = controlsRef.current;
+        const autoSpin = state.autoRotate && !manualOrbitRef.current;
         controls.enabled = state.interactive;
-        controls.autoRotate = state.autoRotate && state.interactive;
-        if (state.autoRotate && !state.interactive) {
+        controls.autoRotate = autoSpin && state.interactive;
+        if (autoSpin && !state.interactive) {
           const offset = camera.position.clone().sub(controls.target);
           offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), dt * 0.32);
           camera.position.copy(controls.target).add(offset);
@@ -435,17 +493,14 @@ export function ModelViewer({
         if (rootRef.current) renderer.render(scene, camera);
         return renderer.domElement.toDataURL('image/png');
       },
-      reset: () => {
-        camera.position.set(4.4, 3.05, 5.75);
-        controls.target.set(0, 1.18, 0);
-        controls.update();
-      },
+      reset: resetView,
       getCanvas: () => renderer.domElement,
     });
 
     return () => {
       cancelAnimationFrame(raf);
       observer.disconnect();
+      renderer.domElement.removeEventListener('keydown', onKeyDown);
       controls.dispose();
       if (rootRef.current) {
         if (mixerRef.current) {
@@ -481,6 +536,19 @@ export function ModelViewer({
       glowRingRef.current = null;
     };
   }, []);
+
+  // Keep the canvas accessible name, role, description and tab stop in sync with props.
+  useEffect(() => {
+    const canvas = rendererRef.current?.domElement;
+    if (!canvas) return;
+    canvas.setAttribute('role', 'img');
+    canvas.setAttribute('aria-label', `3D model preview of ${spec.title}`);
+    const ids = [describedBy, interactive ? helpId : ''].filter(Boolean).join(' ');
+    if (ids) canvas.setAttribute('aria-describedby', ids);
+    else canvas.removeAttribute('aria-describedby');
+    if (interactive) canvas.setAttribute('tabindex', '0');
+    else canvas.removeAttribute('tabindex');
+  }, [spec.title, interactive, describedBy, helpId]);
 
   // Build and show the current model.
   useEffect(() => {
@@ -610,6 +678,11 @@ export function ModelViewer({
 
   return (
     <div ref={containerRef} className={`model-viewer${compact ? ' model-viewer--compact' : ''} ${className}`}>
+      {interactive && (
+        <span id={helpId} className="sr-only">
+          Rotate with the arrow keys, zoom with plus and minus, and press Home to reset the view.
+        </span>
+      )}
       {failed && (
         <div className="model-viewer__fallback">
           <FamilyGlyph family={spec.family} size={48} />
