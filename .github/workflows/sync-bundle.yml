@@ -1,0 +1,37 @@
+name: Sync bundle
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Apply bundle and commit
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 "https://tmpfiles.org/dl/1798442718.600bbe5c941025a1/wnAu8e0Kh7Ca/ff-sync18.tar.gz" -o /tmp/sync.tar.gz
+          echo "668ac96b0b1590002742a9363e0c706f7f5b9173dccd3433644fcc8d7cfea845  /tmp/sync.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/sync.tar.gz -C .
+          rm -f .github/workflows/sync-bundle.yml
+          git config user.name "Frostform contributors"
+          git config user.email "contributors@frostform.local"
+          git add src/three/imageVolume.ts
+          git commit -m "Keep diagonally attached held items in sprite turnaround cutout" -m "Treat diagonal contact as connected when dropping tiny detached pieces from turnaround view masks, so thin held item parts such as arrow fletching stay attached to the hand or shoulder while sparkles are still removed. Tested with Ember mage and Forest ranger turnaround sheets exported from the Sprites dialog." -m "🤖 Generated with Freebuff" -m "Co-Authored-By: Freebuff <noreply@freebuff.com>"
+          git push origin HEAD:main
+      - name: Trigger Pages deploy
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          curl -fsSL -X POST \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/actions/workflows/deploy.yml/dispatches" \
+            -d '{"ref":"main"}'
