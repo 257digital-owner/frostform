@@ -1,5 +1,5 @@
 # Frostform REST API + remote MCP server
-FROM node:22-alpine
+FROM node:26-alpine
 
 WORKDIR /app
 
