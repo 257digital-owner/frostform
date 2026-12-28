@@ -2,6 +2,8 @@
 // Self-contained checks for the REST API and MCP tools.
 // Starts server/http.ts on a free port with a temporary API key, runs the
 // checks, then stops the server. Run with: npm test
+// Set API_CHECK_URL and API_CHECK_KEY to run the same checks against an
+// already running server (for example the Docker image in CI).
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
@@ -13,7 +15,9 @@ import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-const key = `test-${randomBytes(8).toString('hex')}`;
+const externalUrl = (process.env.API_CHECK_URL ?? '').trim().replace(/\/+$/, '');
+const key = externalUrl ? (process.env.API_CHECK_KEY ?? '') : `test-${randomBytes(8).toString('hex')}`;
+if (externalUrl && !key) throw new Error('Set API_CHECK_KEY when API_CHECK_URL is set.');
 const auth = { Authorization: `Bearer ${key}` };
 const jsonHdr = { 'Content-Type': 'application/json' };
 
@@ -28,16 +32,19 @@ function freePort() {
   });
 }
 
-const port = await freePort();
-const base = `http://127.0.0.1:${port}`;
+const port = externalUrl ? 0 : await freePort();
+const base = externalUrl || `http://127.0.0.1:${port}`;
 const serverLog = [];
-const server = spawn(process.execPath, ['--import', 'tsx', 'server/http.ts'], {
-  cwd: root,
-  env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', FROSTFORM_API_KEY: key },
-  stdio: ['ignore', 'pipe', 'pipe'],
-});
-server.stdout.on('data', (d) => serverLog.push(String(d)));
-server.stderr.on('data', (d) => serverLog.push(String(d)));
+let server = null;
+if (!externalUrl) {
+  server = spawn(process.execPath, ['--import', 'tsx', 'server/http.ts'], {
+    cwd: root,
+    env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', FROSTFORM_API_KEY: key },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  server.stdout.on('data', (d) => serverLog.push(String(d)));
+  server.stderr.on('data', (d) => serverLog.push(String(d)));
+}
 
 const checks = [];
 function check(name, ok, detail = '') {
@@ -46,8 +53,8 @@ function check(name, ok, detail = '') {
 }
 
 async function waitForHealth() {
-  for (let i = 0; i < 100; i++) {
-    if (server.exitCode !== null) return false;
+  for (let i = 0; i < 300; i++) {
+    if (server && server.exitCode !== null) return false;
     try {
       const res = await fetch(`${base}/api/health`);
       if (res.status === 200) return true;
@@ -226,8 +233,12 @@ let failedHard = false;
 try {
   if (!(await waitForHealth())) {
     failedHard = true;
-    console.error('Server did not start. Log:');
-    console.error(serverLog.join('').trim());
+    if (externalUrl) {
+      console.error(`Server at ${externalUrl} did not answer /api/health.`);
+    } else {
+      console.error('Server did not start. Log:');
+      console.error(serverLog.join('').trim());
+    }
   }
 
   if (!failedHard) {
@@ -363,7 +374,7 @@ try {
     await checkStdio({ opts, stlBuf, gen });
   }
 } finally {
-  server.kill('SIGTERM');
+  server?.kill('SIGTERM');
 }
 
 const passed = checks.filter((c) => c.ok).length;
