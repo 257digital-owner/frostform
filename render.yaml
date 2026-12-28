@@ -1,4 +1,26 @@
 services:
+  # Studio: Vite build served as a static site at the root path.
+  - type: web
+    name: frostform
+    runtime: static
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    envVars:
+      - key: NODE_VERSION
+        value: "26"
+      - key: VITE_API_URL
+        value: https://frostform-api.onrender.com
+    routes:
+      # Serve index.html for client-side routes (deep links and reloads).
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    headers:
+      - path: /assets/*
+        name: Cache-Control
+        value: "public, max-age=31536000, immutable"
+
+  # REST API + remote MCP server.
   - type: web
     name: frostform-api
     runtime: node
@@ -15,5 +37,5 @@ services:
       - key: FROSTFORM_API_KEY
         sync: false
       # Optional: change the studio link inside generated summaries.
-      # - key: FROSTFORM_SITE_URL
-      #   value: https://257digital-owner.github.io/frostform
+      - key: FROSTFORM_SITE_URL
+        value: https://frostform.onrender.com
