@@ -92,7 +92,7 @@ export default function Workspace() {
   const [engine, setEngine] = useState('flagship');
   const [texture, setTexture] = useState(true);
   const [hd, setHd] = useState(true);
-  const [imageInputs, setImageInputs] = useState<ImageInputs>({ front: null, side: null, back: null });
+  const [imageInputs, setImageInputs] = useState<ImageInputs>({ front: null, side: null, back: null, aligned: false });
   const [imageLoading, setImageLoading] = useState<ImageViewKind | 'sheet' | null>(null);
   const [dropActive, setDropActive] = useState(false);
   const imageJobsRef = useRef<Record<ImageViewKind, number>>({ front: 0, side: 0, back: 0 });
@@ -155,7 +155,7 @@ export default function Workspace() {
     try {
       const result = await readImageFile(file, { removeBackground: imageOptions.removeBackground });
       if (imageJobsRef.current[view] !== job) return false;
-      setImageInputs((prev) => ({ ...prev, [view]: result }));
+      setImageInputs((prev) => ({ ...prev, [view]: result, aligned: false }));
       setMode('image');
       const label = view === 'front' ? 'Front view' : view === 'side' ? 'Side view' : 'Back view';
       showToast(`${label} loaded from ${file.name}.`, 'success');
@@ -219,7 +219,7 @@ export default function Workspace() {
 
   const handleClearView = useCallback((view: ImageViewKind) => {
     imageJobsRef.current[view] += 1;
-    setImageInputs((prev) => ({ ...prev, [view]: null }));
+    setImageInputs((prev) => ({ ...prev, [view]: null, aligned: false }));
   }, []);
 
   const handleImageOptionsChange = useCallback((patch: Partial<{ style: ReliefStyle; depth: number; removeBackground: boolean }>) => {
@@ -351,6 +351,7 @@ export default function Workspace() {
             views: {
               side: { cols: sideModel.cols, rows: sideModel.rows, cells: sideModel.cells },
               back: backModel ? { cols: backModel.cols, rows: backModel.rows, cells: backModel.cells } : undefined,
+              align: imageInputs.aligned ? 'full' : 'crop',
             },
           }
         : frontModel;

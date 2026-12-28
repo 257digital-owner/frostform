@@ -39,7 +39,12 @@ export interface ImageModelData {
    * Orthographic turnaround views that carve a true 3D volume with the front view.
    * The side view faces right (nose to the right). The back view is optional.
    */
-  views?: { side: ImageViewModel; back?: ImageViewModel };
+  views?: {
+    side: ImageViewModel;
+    back?: ImageViewModel;
+    /** 'full' keeps the shared turnaround frame (sprite sheet); 'crop' fits each outline. */
+    align?: 'full' | 'crop';
+  };
 }
 
 export type ModelStyle = 'realistic' | 'clay' | 'lowpoly' | 'cute' | 'scifi';

@@ -17,6 +17,8 @@ export interface ImageInputs {
   front: ImageInput | null;
   side: ImageInput | null;
   back: ImageInput | null;
+  /** True when all views come from one shared turnaround frame (sprite sheet). */
+  aligned?: boolean;
 }
 
 /** Frame order inside the 8-view sprite turnaround sheet (Front, Left, Back, Right). */
@@ -260,7 +262,7 @@ export async function readTurnaroundSheet(
   const base = file.name.replace(/\.[^.]+$/, '')
     .replace(/[-_ ]?(turnaround|sheet)$/i, '')
     .replace(/[-_]+/g, '-').replace(/^-+|-+$/g, '') || 'sprite';
-  const result: ImageInputs = { front: null, side: null, back: null };
+  const result: ImageInputs = { front: null, side: null, back: null, aligned: true };
   for (const view of ['front', 'side', 'back'] as const) {
     const canvas = document.createElement('canvas');
     canvas.width = cellW;

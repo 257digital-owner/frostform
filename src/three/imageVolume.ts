@@ -45,21 +45,68 @@ interface ViewSampler {
   mirror: boolean;
 }
 
-function makeSampler(view: ImageViewModel | ImageModelData, mirror: boolean): ViewSampler | null {
+/** Drop tiny detached pieces (sparkles, particles) so only the subject shapes the form. */
+function cleanIslands(mask: Uint8Array, cols: number, rows: number): void {
+  const total = cols * rows;
+  const label = new Int32Array(total).fill(-1);
+  const stack = new Int32Array(total);
+  const sizes: number[] = [];
+  let filled = 0;
+  for (let i = 0; i < total; i++) {
+    if (!mask[i] || label[i] !== -1) continue;
+    const id = sizes.length;
+    let top = 0;
+    let size = 0;
+    stack[top++] = i;
+    label[i] = id;
+    while (top > 0) {
+      const p = stack[--top];
+      size += 1;
+      const r = Math.floor(p / cols);
+      const c = p - r * cols;
+      const visit = (j: number) => {
+        if (mask[j] && label[j] === -1) {
+          label[j] = id;
+          stack[top++] = j;
+        }
+      };
+      if (c > 0) visit(p - 1);
+      if (c < cols - 1) visit(p + 1);
+      if (r > 0) visit(p - cols);
+      if (r < rows - 1) visit(p + cols);
+    }
+    sizes.push(size);
+    filled += size;
+  }
+  if (sizes.length <= 1) return;
+  let largest = 0;
+  for (let i = 1; i < sizes.length; i++) {
+    if (sizes[i] > sizes[largest]) largest = i;
+  }
+  // Keep the body and bigger attached parts (shield, base crystals); drop sparkles.
+  const minIsland = Math.max(8, Math.round(filled * 0.012));
+  for (let i = 0; i < total; i++) {
+    if (mask[i] && label[i] !== largest && sizes[label[i]] < minIsland) mask[i] = 0;
+  }
+}
+
+function makeSampler(view: ImageViewModel | ImageModelData, mirror: boolean, fullFrame: boolean): ViewSampler | null {
   const { cols, rows, cells } = view;
   const bytes = decodeCells(cells);
   const total = cols * rows;
   if (!cols || !rows || !bytes || bytes.length < total * 4) return null;
   const mask = new Uint8Array(total);
+  for (let i = 0; i < total; i++) {
+    if (bytes[i * 4 + 3] !== 0) mask[i] = 1;
+  }
+  cleanIslands(mask, cols, rows);
   let minC = cols;
   let maxC = -1;
   let minR = rows;
   let maxR = -1;
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
-      const i = r * cols + c;
-      if (bytes[i * 4 + 3] === 0) continue;
-      mask[i] = 1;
+      if (!mask[r * cols + c]) continue;
       if (c < minC) minC = c;
       if (c > maxC) maxC = c;
       if (r < minR) minR = r;
@@ -97,10 +144,10 @@ function makeSampler(view: ImageViewModel | ImageModelData, mirror: boolean): Vi
   return {
     cols,
     rows,
-    minC,
-    minR,
-    cw: maxC - minC + 1,
-    ch: maxR - minR + 1,
+    minC: fullFrame ? 0 : minC,
+    minR: fullFrame ? 0 : minR,
+    cw: fullFrame ? cols : maxC - minC + 1,
+    ch: fullFrame ? rows : maxR - minR + 1,
     mask,
     colorCell,
     cells: bytes,
@@ -203,15 +250,19 @@ function smoothField(src: Float32Array, W: number, H: number, D: number): Float3
 export function buildImageVolume(spec: ModelSpec, data: ImageModelData): THREE.Group | null {
   const sideView = data.views?.side;
   if (!sideView) return null;
-  const front = makeSampler(data, false);
-  const side = makeSampler(sideView, false);
-  const back = data.views?.back ? makeSampler(data.views.back, true) : null;
+  const fullFrame = data.views?.align === 'full';
+  const front = makeSampler(data, false, fullFrame);
+  const side = makeSampler(sideView, false, fullFrame);
+  const back = data.views?.back ? makeSampler(data.views.back, true, fullFrame) : null;
   if (!front || !side) return null;
 
-  // Voxel grid: subject height fills NY; width and depth follow each view's aspect.
+  // Voxel grid: height fills NY; width and depth follow each view's aspect. A shared
+  // turnaround frame keeps one scale for all views, so relative depth and alignment stay true.
   let NY = spec.detail === 'low' ? 48 : spec.detail === 'medium' ? 60 : 72;
-  let NX = Math.max(8, Math.round(NY * (front.cw / front.ch)));
-  let NZ = Math.max(8, Math.round(NY * (side.cw / side.ch)));
+  const aspectX = fullFrame ? front.cols / front.rows : front.cw / front.ch;
+  const aspectZ = fullFrame ? side.cols / side.rows : side.cw / side.ch;
+  let NX = Math.max(8, Math.round(NY * aspectX));
+  let NZ = Math.max(8, Math.round(NY * aspectZ));
   const maxDim = Math.max(NX, NY, NZ);
   if (maxDim > 120) {
     const f = 120 / maxDim;
