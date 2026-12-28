@@ -1,6 +1,7 @@
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
 import { ENGINE_OPTIONS, FAMILY_LABEL, PROMPT_SUGGESTIONS, STYLE_OPTIONS } from '../src/data';
-import type { ModelDetail, ModelSpec, ModelStats, ModelStyle, ShapeFamily } from '../src/types';
+import type { ModelDetail, ModelRescale, ModelSpec, ModelStats, ModelStyle, ReliefStyle, ShapeFamily } from '../src/types';
+import { analyzeImage, parseImageInput, type ParsedImage } from './image';
 import { buildModel, computeStats, disposeModel, generateModelSpec } from '../src/three/procedural';
 import { build3MF, buildBinarySTL, buildOBJ, collectCadTriangles } from '../src/three/exportCad';
 import { slugify } from '../src/three/exportGlb';
@@ -53,17 +54,17 @@ export const FORMAT_INFO: Record<OutputFormat, { mime: string; label: string; us
   stl: {
     mime: 'model/stl',
     label: 'STL',
-    use: 'CAD and 3D printing. Millimeters, Z-up, base at 0, longest side 100 mm.',
+    use: 'CAD and 3D printing. Millimeters, Z-up, base at 0, longest side 100 mm (set size_mm to change).',
   },
   obj: {
     mime: 'model/obj',
     label: 'OBJ',
-    use: 'CAD and mesh tools. Millimeters, Z-up, base at 0, longest side 100 mm.',
+    use: 'CAD and mesh tools. Millimeters, Z-up, base at 0, longest side 100 mm (set size_mm to change).',
   },
   '3mf': {
     mime: 'model/3mf',
     label: '3MF',
-    use: 'Modern slicers. Millimeters, Z-up, base at 0, longest side 100 mm.',
+    use: 'Modern slicers. Millimeters, Z-up, base at 0, longest side 100 mm (set size_mm to change).',
   },
 };
 
@@ -93,7 +94,7 @@ const FAMILY_EXAMPLES: Record<ShapeFamily, string> = {
   aquatic: 'a blue whale',
   object: 'a snowman with a hat',
   relic: 'a floating crystal artifact',
-  relief: 'upload an image in the studio',
+  relief: 'send an image with the generate request',
 };
 
 export class ApiError extends Error {
@@ -115,6 +116,12 @@ export interface GenerateInput {
   title?: unknown;
   colors?: unknown;
   seed?: unknown;
+  image?: unknown;
+  relief_style?: unknown;
+  relief_depth?: unknown;
+  remove_background?: unknown;
+  size_mm?: unknown;
+  stretch?: unknown;
 }
 
 export interface NormalizedOptions {
@@ -125,6 +132,12 @@ export interface NormalizedOptions {
   title?: string;
   colors?: [string, string, string];
   seed?: number;
+  image?: ParsedImage;
+  reliefStyle: ReliefStyle;
+  reliefDepth: number;
+  removeBackground: boolean;
+  sizeMm?: number;
+  stretch?: [number, number, number];
 }
 
 export interface ModelSummary {
@@ -140,6 +153,8 @@ export interface ModelSummary {
   seed: number;
   stats: ModelStats;
   workspaceUrl: string;
+  relief?: { style: ReliefStyle; depth: number };
+  rescale?: ModelRescale;
 }
 
 export interface ModelArtifact {
@@ -194,14 +209,72 @@ function parseTitle(raw: unknown): string | undefined {
   return title;
 }
 
-export function normalizeGenerateOptions(raw: GenerateInput): NormalizedOptions {
-  if (typeof raw.prompt !== 'string' || !raw.prompt.trim()) {
-    throw new ApiError(400, 'prompt is required. Send a text description, for example "a golden retriever".');
+function parseBoolean(raw: unknown, fallback: boolean, name: string): boolean {
+  if (raw === undefined || raw === null || raw === '') return fallback;
+  if (typeof raw === 'boolean') return raw;
+  if (typeof raw === 'string') {
+    const value = raw.trim().toLowerCase();
+    if (value === 'true' || value === '1' || value === 'yes') return true;
+    if (value === 'false' || value === '0' || value === 'no') return false;
   }
-  const prompt = raw.prompt.trim();
-  if (prompt.length > MAX_PROMPT_LENGTH) {
+  throw new ApiError(400, `${name} must be true or false.`);
+}
+
+function parseNumberInRange(raw: unknown, min: number, max: number, name: string, fallback: number): number {
+  if (raw === undefined || raw === null || raw === '') return fallback;
+  const value = typeof raw === 'string' ? Number(raw.trim()) : raw;
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) {
+    throw new ApiError(400, `${name} must be a number from ${min} to ${max}.`);
+  }
+  return value;
+}
+
+function parseStretch(raw: unknown): [number, number, number] | undefined {
+  if (raw === undefined || raw === null || raw === '') return undefined;
+  const parts = typeof raw === 'string' ? raw.split(',') : Array.isArray(raw) ? raw : null;
+  if (!parts || parts.length !== 3) {
+    throw new ApiError(400, 'stretch must be three numbers: [x, y, z], each from 0.25 to 4.');
+  }
+  const values = parts.map((part) => {
+    const value = typeof part === 'string' ? Number(part.trim()) : part;
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0.25 || value > 4) {
+      throw new ApiError(400, 'stretch must be three numbers: [x, y, z], each from 0.25 to 4.');
+    }
+    return value;
+  });
+  return values as [number, number, number];
+}
+
+export function normalizeGenerateOptions(raw: GenerateInput): NormalizedOptions {
+  let image: ParsedImage | undefined;
+  try {
+    image = parseImageInput(raw.image);
+  } catch (error) {
+    throw new ApiError(400, error instanceof Error ? error.message : 'image is not valid.');
+  }
+  const rawPrompt = typeof raw.prompt === 'string' ? raw.prompt.trim() : '';
+  if (!image && !rawPrompt) {
+    throw new ApiError(400, 'prompt is required. Send a text description, for example "a golden retriever", or send an image.');
+  }
+  if (rawPrompt.length > MAX_PROMPT_LENGTH) {
     throw new ApiError(400, `prompt must be ${MAX_PROMPT_LENGTH} characters or fewer.`);
   }
+  const prompt = rawPrompt || 'A 3D relief built from the uploaded image';
+
+  let reliefStyle: ReliefStyle = 'sculpted';
+  if (raw.relief_style !== undefined && raw.relief_style !== null && raw.relief_style !== '') {
+    const value = String(raw.relief_style).trim().toLowerCase();
+    if (value !== 'sculpted' && value !== 'flat') {
+      throw new ApiError(400, `relief_style "${String(raw.relief_style)}" is not supported. Use one of: sculpted, flat.`);
+    }
+    reliefStyle = value;
+  }
+  const reliefDepth = parseNumberInRange(raw.relief_depth, 0.4, 2, 'relief_depth', 1);
+  const removeBackground = parseBoolean(raw.remove_background, true, 'remove_background');
+  const sizeMm = raw.size_mm === undefined || raw.size_mm === null || raw.size_mm === ''
+    ? undefined
+    : parseNumberInRange(raw.size_mm, 10, 400, 'size_mm', 100);
+  const stretch = parseStretch(raw.stretch);
 
   const engine = raw.engine === undefined || raw.engine === null || raw.engine === '' ? 'flagship' : String(raw.engine).trim().toLowerCase();
   if (!VALID_ENGINES.includes(engine)) {
@@ -239,6 +312,12 @@ export function normalizeGenerateOptions(raw: GenerateInput): NormalizedOptions 
     title: parseTitle(raw.title),
     colors: parseColors(raw.colors),
     seed: parseSeed(raw.seed),
+    image,
+    reliefStyle,
+    reliefDepth,
+    removeBackground,
+    sizeMm,
+    stretch,
   };
 }
 
@@ -268,6 +347,8 @@ function buildSummary(spec: ModelSpec, opts: NormalizedOptions, stats: ModelStat
     seed: spec.seed,
     stats,
     workspaceUrl: workspaceUrlFor(spec.prompt),
+    relief: spec.relief,
+    rescale: spec.rescale,
   };
 }
 
@@ -281,10 +362,43 @@ function specOptions(opts: NormalizedOptions) {
   };
 }
 
+function rescaleFor(opts: NormalizedOptions): ModelRescale | undefined {
+  if (opts.sizeMm === undefined && !opts.stretch) return undefined;
+  const [x, y, z] = opts.stretch ?? [1, 1, 1];
+  return { sizeMm: opts.sizeMm ?? 100, x, y, z };
+}
+
+/** Build the model spec, including headless image analysis when an image is sent. */
+async function prepareSpec(opts: NormalizedOptions): Promise<ModelSpec> {
+  const rescale = rescaleFor(opts);
+  if (opts.image) {
+    let analyzed;
+    try {
+      analyzed = await analyzeImage(opts.image, { detail: opts.detail, removeBackground: opts.removeBackground });
+    } catch (error) {
+      throw new ApiError(400, error instanceof Error ? error.message : 'image could not be processed.');
+    }
+    return generateModelSpec(opts.prompt, {
+      source: 'image',
+      style: opts.style,
+      detail: opts.detail,
+      family: 'relief',
+      title: opts.title ?? 'Image Relief',
+      colors: opts.colors ?? analyzed.colors,
+      seed: opts.seed,
+      imageDataUrl: analyzed.dataUrl,
+      imageModel: analyzed.model,
+      relief: { style: opts.reliefStyle, depth: opts.reliefDepth },
+      rescale,
+    });
+  }
+  return generateModelSpec(opts.prompt, { ...specOptions(opts), rescale });
+}
+
 /** Build the model in memory and return its details without exporting a file. */
-export function previewModel(input: GenerateInput): ModelSummary {
+export async function previewModel(input: GenerateInput): Promise<ModelSummary> {
   const opts = normalizeGenerateOptions(input);
-  const spec = generateModelSpec(opts.prompt, specOptions(opts));
+  const spec = await prepareSpec(opts);
   const root = buildModel(spec);
   try {
     root.updateMatrixWorld(true);
@@ -300,7 +414,7 @@ export async function generateArtifact(input: GenerateInput, format: OutputForma
     throw new ApiError(400, `format "${String(format)}" is not supported. Use one of: ${OUTPUT_FORMATS.join(', ')}.`);
   }
   const opts = normalizeGenerateOptions(input);
-  const spec = generateModelSpec(opts.prompt, specOptions(opts));
+  const spec = await prepareSpec(opts);
   const root = buildModel(spec);
   root.updateMatrixWorld(true);
   try {
@@ -311,7 +425,13 @@ export async function generateArtifact(input: GenerateInput, format: OutputForma
       const result = (await exporter.parseAsync(root, { binary: true, onlyVisible: true })) as ArrayBuffer;
       bytes = new Uint8Array(result);
     } else {
-      const cad = collectCadTriangles(root);
+      if (spec.family === 'relief' && spec.imageModel) {
+        // Image models stand upright in the viewer. Lay them flat for CAD so the image
+        // sits on the print bed, matching the studio export.
+        root.rotation.x = -Math.PI / 2;
+        root.updateMatrixWorld(true);
+      }
+      const cad = collectCadTriangles(root, spec.rescale?.sizeMm ?? 100);
       const blob = format === 'stl'
         ? buildBinarySTL(cad, spec.title)
         : format === 'obj'

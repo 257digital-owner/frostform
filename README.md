@@ -103,7 +103,7 @@ npm run api        # same as npm start
 | --- | --- | --- |
 | `GET` | `/api/health` | Health check. Always open. |
 | `GET` | `/api/families` | Model types, example prompts, styles, engines and formats. |
-| `POST` | `/api/generate` | JSON body with `prompt` and optional `format`, `style`, `engine`, `detail`, `title`, `colors`, `seed`. |
+| `POST` | `/api/generate` | JSON body with `prompt` or `image`, plus optional `format`, `style`, `engine`, `detail`, `title`, `colors`, `seed`, `relief_style`, `relief_depth`, `remove_background`, `size_mm`, `stretch`. |
 | `GET` | `/api/generate` | Same result with query parameters, handy as a direct file link. |
 | `GET` | `/api/openapi.json` | OpenAPI 3.1 description of the API. |
 | `POST` | `/mcp` | MCP Streamable HTTP endpoint for remote agents. |
@@ -124,15 +124,40 @@ curl -L "http://localhost:8787/api/generate?prompt=a%20golden%20retriever&format
 
 Omit the `Authorization` header when the server has no `FROSTFORM_API_KEY` set.
 
+Image to 3D uses the same endpoint. Send `image` as a data URL
+(`data:image/png;base64,...`) or raw base64 (PNG, JPG, WebP, GIF or AVIF, up to
+10 MB). `prompt` is then optional. The relief options match the studio:
+
+- `relief_style`: `sculpted` (default) or `flat`
+- `relief_depth`: `0.4` to `2` (default `1`)
+- `remove_background`: `true` (default) or `false`
+- `size_mm`: longest side of STL, OBJ and 3MF exports, `10` to `400` (default `100`)
+- `stretch`: `[x, y, z]`, each `0.25` to `4`
+
+```bash
+IMAGE=$(base64 -w0 logo.png)
+curl -s -X POST http://localhost:8787/api/generate \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer YOUR_KEY" \
+  -d "{\"image\":\"data:image/png;base64,$IMAGE\",\"relief_style\":\"flat\",\"size_mm\":120,\"format\":\"stl\"}" \
+  -o logo-relief.stl
+```
+
+MCP download links (`/api/files/...`) are signed. When `FROSTFORM_API_KEY` is
+set, the link works without the header until it expires after 1 hour. Without a
+valid token, the file link needs the key like any other `/api/*` path.
+
 ### MCP server
 
 Tools exposed by both the stdio and HTTP servers:
 
-- `frostform_generate_model`: build a model from a prompt and save it as GLB,
-  STL, OBJ or 3MF. Local stdio mode writes the file to disk; remote HTTP mode
-  returns a download link that works for 1 hour.
+- `frostform_generate_model`: build a model from a prompt or a reference image
+  and save it as GLB, STL, OBJ or 3MF. Image input takes a data URL or base64
+  string and supports `relief_style`, `relief_depth`, `remove_background`,
+  `size_mm` and `stretch`. Local stdio mode writes the file to disk; remote HTTP
+  mode returns a signed download link that works for 1 hour without a key.
 - `frostform_preview_model`: return the title, family, style, colors and
-  triangle count without making a file.
+  triangle count for a prompt or an image without making a file.
 - `frostform_list_families`: list model types, example prompts, styles, engines
   and formats.
 
@@ -195,8 +220,10 @@ remove the `headers` block and replace the URL with your own server.
 | `FROSTFORM_OUTPUT_DIR` | system temp folder `frostform` | Local stdio MCP: folder for saved files. |
 
 Server code lives in `server/`: `engine.ts` (Node wrapper around `src/three`),
-`mcp.ts` (tool definitions), `mcp-stdio.ts` (local stdio entry), `mcp-stdio.mjs`
-(launcher for MCP client configs) and `http.ts` (REST API plus remote MCP).
+`image.ts` (headless image decoding with Sharp), `mcp.ts` (tool definitions),
+`mcp-stdio.ts` (local stdio entry), `mcp-stdio.mjs` (launcher for MCP client
+configs) and `http.ts` (REST API plus remote MCP). Browser and server share the
+image grid rules in `src/three/imageGrid.ts`.
 
 ## Deployment
 

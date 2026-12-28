@@ -77,6 +77,15 @@ const CURL_STL = `curl -s -X POST "${API_BASE}/api/generate" \\
   -d '{"prompt":"a green dragon","format":"stl","colors":["#22aa55","#114422","#ffee88"]}' \\
   -o forest-dragon.stl`;
 
+const CURL_IMAGE = `# Add a reference image as a base64 data URL and build a printable relief.
+# On macOS use: IMAGE=$(base64 -i logo.png)
+IMAGE=$(base64 -w0 logo.png)
+curl -s -X POST "${API_BASE}/api/generate" \\
+  -H "Content-Type: application/json" \\
+  -H "Authorization: Bearer YOUR_KEY" \\
+  -d "{\\"image\\":\\"data:image/png;base64,$IMAGE\\",\\"relief_style\\":\\"flat\\",\\"relief_depth\\":1,\\"size_mm\\":120,\\"format\\":\\"stl\\"}" \\
+  -o logo-relief.stl`;
+
 const SAMPLE_RESPONSE = `{
   "title": "Golden Retriever",
   "prompt": "a golden retriever",
@@ -96,11 +105,11 @@ const SAMPLE_RESPONSE = `{
 const TOOLS = [
   {
     name: 'frostform_generate_model',
-    note: 'Builds a model from a prompt and saves it as GLB, STL, OBJ or 3MF. Local mode writes the file to disk. Remote mode returns a download link that works for 1 hour.',
+    note: 'Builds a model from a prompt or a reference image and saves it as GLB, STL, OBJ or 3MF. Image input takes a base64 data URL and builds a relief; use relief_style, relief_depth, remove_background, size_mm and stretch to tune it. Local mode writes the file to disk. Remote mode returns a signed download link that works for 1 hour without a key.',
   },
   {
     name: 'frostform_preview_model',
-    note: 'Checks the title, model type, style, colors and triangle count for a prompt before exporting. Makes no file.',
+    note: 'Checks the title, model type, style, colors and triangle count for a prompt or a reference image before exporting. Makes no file.',
   },
   {
     name: 'frostform_list_families',
@@ -111,8 +120,8 @@ const TOOLS = [
 const ENDPOINTS = [
   { method: 'GET', path: '/api/health', note: 'Health check. Always open, no key needed.' },
   { method: 'GET', path: '/api/families', note: 'Model types, example prompts, styles, engines and formats.' },
-  { method: 'POST', path: '/api/generate', note: 'JSON body: prompt, format (json, glb, stl, obj, 3mf), style, engine, detail, title, colors, seed. Returns JSON details or the model file.' },
-  { method: 'GET', path: '/api/generate', note: 'Direct file link with query parameters: prompt, format, style, engine, title, colors, seed.' },
+  { method: 'POST', path: '/api/generate', note: 'JSON body: prompt or image (data URL or base64), format (json, glb, stl, obj, 3mf), style, engine, detail, title, colors, seed, relief_style, relief_depth, remove_background, size_mm, stretch. Returns JSON details or the model file.' },
+  { method: 'GET', path: '/api/generate', note: 'Direct file link with query parameters: prompt, format, style, engine, title, colors, seed, size_mm, stretch.' },
   { method: 'GET', path: '/api/openapi.json', note: 'OpenAPI 3.1 description of the API.' },
   { method: 'POST', path: '/mcp', note: 'MCP Streamable HTTP endpoint for agents.' },
 ];
@@ -120,7 +129,7 @@ const ENDPOINTS = [
 const ENV_VARS: [string, string, string][] = [
   ['PORT', '8787', 'Port for the HTTP server.'],
   ['HOST', '0.0.0.0', 'Network interface to listen on.'],
-  ['FROSTFORM_API_KEY', 'not set', 'Optional. When set, /api/* and /mcp need Authorization: Bearer <key> or X-API-Key: <key>.'],
+  ['FROSTFORM_API_KEY', 'not set', 'Optional. When set, /api/* and /mcp need Authorization: Bearer <key> or X-API-Key: <key>. MCP download links are signed and work without the key for 1 hour.'],
   ['FROSTFORM_SITE_URL', 'https://257digital-owner.github.io/frostform', 'Studio URL used in links returned to agents.'],
   ['FROSTFORM_CORS_ORIGIN', '*', 'Browser origin allowed to call the API. Set one origin to limit access.'],
   ['FROSTFORM_OUTPUT_DIR', 'system temp folder/frostform', 'Local stdio MCP only: folder for saved model files.'],
@@ -289,7 +298,7 @@ export default function Agents() {
                     <span>
                       If the server has <code className="agents-inline">FROSTFORM_API_KEY</code> set, add the header{' '}
                       <code className="agents-inline">"Authorization": "Bearer YOUR_KEY"</code> in the same server entry.
-                      The agent gets a download link for each model; links stay valid for 1 hour.
+                      The agent gets a signed download link for each model. The link works without a key and stays valid for 1 hour.
                     </span>
                   </li>
                 </ol>
@@ -346,6 +355,16 @@ export default function Agents() {
                 model.
               </p>
               <p className="agents-note">
+                <strong>Image to 3D:</strong> send <code className="agents-inline">image</code> as a data URL
+                (<code className="agents-inline">data:image/png;base64,...</code>) or raw base64 (PNG, JPG, WebP, GIF or
+                AVIF, up to 10 MB). <code className="agents-inline">prompt</code> becomes optional. Tune the relief with{' '}
+                <code className="agents-inline">relief_style</code> (sculpted, flat),{' '}
+                <code className="agents-inline">relief_depth</code> (0.4 to 2) and{' '}
+                <code className="agents-inline">remove_background</code> (true or false). Set{' '}
+                <code className="agents-inline">size_mm</code> (10 to 400) for the longest side of CAD exports and{' '}
+                <code className="agents-inline">stretch</code> for per-axis scale: <code className="agents-inline">[x, y, z]</code>.
+              </p>
+              <p className="agents-note">
                 <strong>Responses:</strong> JSON previews include <code className="agents-inline">title</code>,{' '}
                 <code className="agents-inline">family</code>, <code className="agents-inline">colors</code>,{' '}
                 <code className="agents-inline">stats</code>, a <code className="agents-inline">workspaceUrl</code> and ready-made{' '}
@@ -358,6 +377,7 @@ export default function Agents() {
               <CodeBlock id="curl-preview" title="1 · Preview a prompt (JSON)" code={CURL_PREVIEW} {...codeProps} />
               <CodeBlock id="curl-glb" title="2 · Download a GLB" code={CURL_GLB} {...codeProps} />
               <CodeBlock id="curl-stl" title="3 · Printable STL with your own colors" code={CURL_STL} {...codeProps} />
+              <CodeBlock id="curl-image" title="4 · Image to 3D relief (STL)" code={CURL_IMAGE} {...codeProps} />
               <CodeBlock id="sample-response" title="Example JSON response" code={SAMPLE_RESPONSE} {...codeProps} />
             </div>
           </div>

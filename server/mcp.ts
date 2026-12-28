@@ -78,11 +78,26 @@ const modelOptionsShape = {
   engine: z.enum(ENGINE_VALUES).optional()
     .describe("Detail engine. 'flagship' = high detail (default), 'balanced' = medium, 'lowpoly' = light game-ready meshes."),
   title: z.string().max(80).optional()
-    .describe('Optional model title. By default Frostform makes one from the prompt.'),
+    .describe('Optional model title. By default Frostform makes one from the prompt or the image.'),
   colors: z.array(z.string()).optional()
     .describe('Optional palette of exactly three hex colors: [primary, secondary, accent], for example ["#e8523f", "#86251d", "#ffd166"].'),
   seed: z.number().int().min(0).max(4294967295).optional()
     .describe('Optional numeric seed. The same prompt and seed always build the same model.'),
+};
+
+const imageOptionsShape = {
+  image: z.string().optional()
+    .describe('Optional reference image as a data URL (data:image/png;base64,...) or raw base64. PNG, JPG, WebP, GIF or AVIF, up to 10 MB. With an image, Frostform builds a solid 3D relief in the image shape and colors; prompt becomes optional.'),
+  relief_style: z.enum(['sculpted', 'flat']).optional()
+    .describe("Image relief look: 'sculpted' (default, deep dome) or 'flat' (thin plaque for keychains)."),
+  relief_depth: z.number().min(0.4).max(2).optional()
+    .describe('Image relief depth from 0.4 to 2 (default 1).'),
+  remove_background: z.boolean().optional()
+    .describe('Image only: remove a plain background (default true). Set false to keep the whole frame.'),
+  size_mm: z.number().min(10).max(400).optional()
+    .describe('Longest side in millimeters for STL, OBJ and 3MF exports (default 100).'),
+  stretch: z.array(z.number().min(0.25).max(4)).length(3).optional()
+    .describe('Optional per-axis stretch [x, y, z] from 0.25 to 4 (default [1, 1, 1]).'),
 };
 
 export function createFrostformMcpServer(ctx: McpContext): McpServer {
@@ -90,9 +105,10 @@ export function createFrostformMcpServer(ctx: McpContext): McpServer {
     { name: 'frostform', version: API_VERSION },
     {
       instructions:
-        'Frostform is an open-source procedural 3D studio. Use frostform_generate_model to turn a text prompt into a 3D file '
-        + '(GLB for game engines and Blender, STL/OBJ/3MF for CAD and 3D printing). Use frostform_preview_model to check the '
-        + 'model type, title, colors and triangle count before exporting, and frostform_list_families to see model types, '
+        'Frostform is an open-source procedural 3D studio. Use frostform_generate_model to turn a text prompt or a reference '
+        + 'image into a 3D file (GLB for game engines and Blender, STL/OBJ/3MF for CAD and 3D printing). Send an image as a '
+        + 'base64 data URL to build a 3D relief with relief_style and relief_depth options. Use frostform_preview_model to check '
+        + 'the model type, title, colors and triangle count before exporting, and frostform_list_families to see model types, '
         + 'styles, engines and example prompts. The same prompt always builds the same model.',
     },
   );
@@ -102,18 +118,20 @@ export function createFrostformMcpServer(ctx: McpContext): McpServer {
     {
       title: 'Generate 3D model',
       description:
-        'Build a 3D model from a text prompt with Frostform and save it as a file. Use this when the user asks for a 3D model, '
-        + 'prop, character, creature, vehicle, building, food or printable object. Formats: glb (default; Godot, Blender, Unity, '
-        + 'Unreal, three.js), stl, obj and 3mf (3D printing and CAD; millimeters, Z-up, base at 0, longest side 100 mm). '
-        + 'In local stdio mode the file is saved to disk. In remote HTTP mode a download link is returned.',
+        'Build a 3D model from a text prompt or a reference image with Frostform and save it as a file. Use this when the user '
+        + 'asks for a 3D model, prop, character, creature, vehicle, building, food or printable object, or wants a 3D relief '
+        + 'from a photo or logo. Formats: glb (default; Godot, Blender, Unity, Unreal, three.js), stl, obj and 3mf (3D printing '
+        + 'and CAD; millimeters, Z-up, base at 0, longest side 100 mm unless size_mm is set). '
+        + 'In local stdio mode the file is saved to disk. In remote HTTP mode a download link is returned (valid for 1 hour).',
       inputSchema: {
-        prompt: z.string().min(1).max(1200)
-          .describe("Text description of the model, for example 'a golden retriever', 'a birthday cake with candles' or 'a red dragon with golden horns'."),
+        prompt: z.string().min(1).max(1200).optional()
+          .describe("Text description of the model, for example 'a golden retriever', 'a birthday cake with candles' or 'a red dragon with golden horns'. Optional when image is sent."),
         format: z.enum(OUTPUT_FORMATS).optional()
           .describe("Output file format: 'glb' (default), 'stl', 'obj' or '3mf'."),
         output_path: z.string().optional()
           .describe('Local stdio mode only: file or folder to save into. Relative paths go inside the output folder. Ignored by the remote HTTP server.'),
         ...modelOptionsShape,
+        ...imageOptionsShape,
       },
       annotations: {
         title: 'Generate 3D model',
@@ -136,7 +154,7 @@ export function createFrostformMcpServer(ctx: McpContext): McpServer {
 
         if (ctx.mode === 'http' && ctx.store) {
           const url = await ctx.store.save(artifact.filename, artifact.mimeType, artifact.bytes);
-          locationLine = `Download URL (valid for 1 hour): ${url}`;
+          locationLine = `Download URL (valid for 1 hour, works without an API key): ${url}`;
           content.push({
             type: 'resource_link',
             uri: url,
@@ -174,12 +192,13 @@ export function createFrostformMcpServer(ctx: McpContext): McpServer {
     {
       title: 'Preview 3D model from prompt',
       description:
-        'Check what Frostform will build for a prompt before exporting. Returns the model title, family, style, colors, seed '
-        + 'and triangle count, plus a link to open the prompt in the Frostform Studio. Makes no file.',
+        'Check what Frostform will build for a prompt or a reference image before exporting. Returns the model title, '
+        + 'family, style, colors, seed and triangle count, plus a link to open the prompt in the Frostform Studio. Makes no file.',
       inputSchema: {
-        prompt: z.string().min(1).max(1200)
-          .describe("Text description of the model, for example 'a blue whale' or 'a snowman with a hat'."),
+        prompt: z.string().min(1).max(1200).optional()
+          .describe("Text description of the model, for example 'a blue whale' or 'a snowman with a hat'. Optional when image is sent."),
         ...modelOptionsShape,
+        ...imageOptionsShape,
       },
       annotations: {
         title: 'Preview 3D model',
@@ -191,7 +210,7 @@ export function createFrostformMcpServer(ctx: McpContext): McpServer {
     },
     async (args) => {
       try {
-        const summary = previewModel(args);
+        const summary = await previewModel(args);
         return { content: [{ type: 'text', text: summaryText(summary) }] };
       } catch (error) {
         return errorResult(error);

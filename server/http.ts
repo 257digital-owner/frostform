@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { createFrostformMcpServer, type McpFileStore } from './mcp';
@@ -45,6 +45,27 @@ function isAuthorized(req: IncomingMessage, apiKey: string): boolean {
   if (!given) return false;
   const a = Buffer.from(given);
   const b = Buffer.from(apiKey);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+/** Signed download token for /api/files links, so MCP download URLs work without the API key. */
+function signedFileToken(apiKey: string, id: string, encodedName: string, expiresAt: number): string {
+  const signature = createHmac('sha256', apiKey)
+    .update(`${id}/${encodedName}/${expiresAt}`)
+    .digest('base64url')
+    .slice(0, 32);
+  return `${expiresAt}.${signature}`;
+}
+
+function isSignedFileRequest(apiKey: string, id: string, encodedName: string, token: string | null): boolean {
+  if (!apiKey || !token) return false;
+  const dot = token.indexOf('.');
+  if (dot <= 0) return false;
+  const expiresAt = Number(token.slice(0, dot));
+  if (!Number.isFinite(expiresAt) || expiresAt * 1000 < Date.now()) return false;
+  const expected = signedFileToken(apiKey, id, encodedName, expiresAt);
+  const a = Buffer.from(token);
+  const b = Buffer.from(expected);
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
@@ -139,8 +160,10 @@ function openApiDocument(base: string) {
       title: 'Frostform API',
       version: API_VERSION,
       description:
-        'Turn text prompts into 3D models with the open Frostform procedural engine. Returns model details or '
-        + 'GLB, STL, OBJ and 3MF files. No AI service or API key is needed by default.',
+        'Turn text prompts or a reference image into 3D models with the open Frostform procedural engine. Returns model '
+        + 'details or GLB, STL, OBJ and 3MF files. Send an image data URL to build a relief model. No AI service is needed. '
+        + 'When FROSTFORM_API_KEY is set, send Authorization: Bearer <key> or X-API-Key: <key>; signed /api/files links '
+        + 'work without the header until they expire.',
       license: { name: 'MIT' },
     },
     servers: [{ url: base }],
@@ -196,6 +219,11 @@ function openApiDocument(base: string) {
             { name: 'title', in: 'query', schema: { type: 'string', maxLength: 80 } },
             { name: 'colors', in: 'query', schema: { type: 'string', description: 'Three hex colors separated by commas, for example e8523f,86251d,ffd166' } },
             { name: 'seed', in: 'query', schema: { type: 'integer', minimum: 0, maximum: 4294967295 } },
+            { name: 'size_mm', in: 'query', schema: { type: 'number', minimum: 10, maximum: 400, default: 100 } },
+            { name: 'stretch', in: 'query', schema: { type: 'string', description: 'Per-axis stretch as x,y,z (each 0.25 to 4)' } },
+            { name: 'relief_style', in: 'query', schema: { type: 'string', enum: ['sculpted', 'flat'] } },
+            { name: 'relief_depth', in: 'query', schema: { type: 'number', minimum: 0.4, maximum: 2, default: 1 } },
+            { name: 'remove_background', in: 'query', schema: { type: 'boolean', default: true } },
           ],
           responses: {
             '200': { description: 'Model details when format is json, or the model file for glb, stl, obj and 3mf' },
@@ -210,6 +238,7 @@ function openApiDocument(base: string) {
           parameters: [
             { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
             { name: 'name', in: 'path', required: true, schema: { type: 'string' } },
+            { name: 't', in: 'query', schema: { type: 'string' }, description: 'Signed download token. Added automatically to MCP download links so they work without an API key until they expire.' },
           ],
           responses: { '200': { description: 'Model file' }, '404': { description: 'File not found or expired' } },
         },
@@ -233,9 +262,9 @@ function openApiDocument(base: string) {
       schemas: {
         GenerateRequest: {
           type: 'object',
-          required: ['prompt'],
+          anyOf: [{ required: ['prompt'] }, { required: ['image'] }],
           properties: {
-            prompt: { type: 'string', minLength: 1, maxLength: 1200, description: 'What to build, for example "a golden retriever".' },
+            prompt: { type: 'string', minLength: 1, maxLength: 1200, description: 'What to build, for example "a golden retriever". Optional when image is sent.' },
             format: { type: 'string', enum: formatEnum, default: 'json' },
             style: { type: 'string', enum: ['realistic', 'cute', 'lowpoly', 'clay', 'scifi'] },
             engine: { type: 'string', enum: ['flagship', 'balanced', 'lowpoly'], default: 'flagship' },
@@ -243,6 +272,12 @@ function openApiDocument(base: string) {
             title: { type: 'string', maxLength: 80 },
             colors: { type: 'array', items: { type: 'string' }, minItems: 3, maxItems: 3, description: 'Primary, secondary and accent hex colors.' },
             seed: { type: 'integer', minimum: 0, maximum: 4294967295 },
+            image: { type: 'string', description: 'Reference image as a data URL (data:image/png;base64,...) or raw base64. PNG, JPG, WebP, GIF or AVIF, up to 10 MB. Builds a relief model.' },
+            relief_style: { type: 'string', enum: ['sculpted', 'flat'], default: 'sculpted', description: 'Image relief look: deep sculpted dome or thin flat plaque.' },
+            relief_depth: { type: 'number', minimum: 0.4, maximum: 2, default: 1 },
+            remove_background: { type: 'boolean', default: true, description: 'Image only: cut out a plain background, or set false to keep the whole frame.' },
+            size_mm: { type: 'number', minimum: 10, maximum: 400, default: 100, description: 'Longest side in millimeters for STL, OBJ and 3MF exports.' },
+            stretch: { type: 'array', items: { type: 'number', minimum: 0.25, maximum: 4 }, minItems: 3, maxItems: 3, description: 'Per-axis stretch [x, y, z].' },
           },
         },
         ModelSummary: {
@@ -268,6 +303,8 @@ function openApiDocument(base: string) {
               },
             },
             workspaceUrl: { type: 'string' },
+            relief: { type: 'object', properties: { style: { type: 'string' }, depth: { type: 'number' } } },
+            rescale: { type: 'object', properties: { sizeMm: { type: 'number' }, x: { type: 'number' }, y: { type: 'number' }, z: { type: 'number' } } },
             links: { type: 'object', additionalProperties: { type: 'string' } },
           },
         },
@@ -344,8 +381,12 @@ export function createFrostformHttpServer(): http.Server {
     const method = req.method || 'GET';
     const base = publicBase(req);
 
+    const fileMatch = /^\/api\/files\/([a-f0-9]{24})\/([^/]+)$/.exec(pathname);
+    const signedDownload = fileMatch
+      ? isSignedFileRequest(apiKey, fileMatch[1], fileMatch[2], url.searchParams.get('t'))
+      : false;
     const needsAuth = pathname === '/mcp'
-      || (pathname.startsWith('/api') && pathname !== '/api/health' && pathname !== '/api/openapi.json');
+      || (pathname.startsWith('/api') && pathname !== '/api/health' && pathname !== '/api/openapi.json' && !signedDownload);
     if (needsAuth && !isAuthorized(req, apiKey)) {
       sendJson(res, 401, { error: 'Unauthorized. Send Authorization: Bearer <key> or X-API-Key.' }, { 'WWW-Authenticate': 'Bearer' });
       return;
@@ -410,10 +451,15 @@ export function createFrostformHttpServer(): http.Server {
           title: url.searchParams.get('title') ?? undefined,
           colors: url.searchParams.get('colors') ?? undefined,
           seed: url.searchParams.get('seed') ?? undefined,
+          size_mm: url.searchParams.get('size_mm') ?? undefined,
+          stretch: url.searchParams.get('stretch') ?? undefined,
+          relief_style: url.searchParams.get('relief_style') ?? undefined,
+          relief_depth: url.searchParams.get('relief_depth') ?? undefined,
+          remove_background: url.searchParams.get('remove_background') ?? undefined,
         };
         formatRaw = url.searchParams.get('format') ?? undefined;
       } else {
-        const body = parseJsonObject(await readBody(req, 64 * 1024));
+        const body = parseJsonObject(await readBody(req, 16 * 1024 * 1024));
         input = body as GenerateInput;
         formatRaw = body.format ?? url.searchParams.get('format') ?? undefined;
       }
@@ -421,7 +467,7 @@ export function createFrostformHttpServer(): http.Server {
       const format = normalizeFormat(formatRaw, 'json');
       if (format === 'json') {
         const opts = normalizeGenerateOptions(input);
-        const summary = previewModel(input);
+        const summary = await previewModel(input);
         sendJson(res, 200, { ...summary, links: buildLinks(base, opts) });
         return;
       }
@@ -437,7 +483,6 @@ export function createFrostformHttpServer(): http.Server {
       return;
     }
 
-    const fileMatch = /^\/api\/files\/([a-f0-9]{24})\/([^/]+)$/.exec(pathname);
     if (fileMatch) {
       if (method !== 'GET') {
         sendJson(res, 405, { error: 'Method not allowed. Use GET.' }, { Allow: 'GET' });
@@ -467,7 +512,7 @@ export function createFrostformHttpServer(): http.Server {
         });
         return;
       }
-      const rawBody = await readBody(req, 512 * 1024);
+      const rawBody = await readBody(req, 16 * 1024 * 1024);
       let parsedBody: unknown;
       try {
         parsedBody = rawBody.length > 0 ? JSON.parse(rawBody.toString('utf8')) : {};
@@ -477,7 +522,14 @@ export function createFrostformHttpServer(): http.Server {
       }
 
       const store: McpFileStore = {
-        save: async (filename, mimeType, bytes) => `${base}${putFile(files, filename, mimeType, bytes)}`,
+        save: async (filename, mimeType, bytes) => {
+          const filePath = putFile(files, filename, mimeType, bytes);
+          const match = /^\/api\/files\/([a-f0-9]{24})\/([^/]+)$/.exec(filePath);
+          if (!apiKey || !match) return `${base}${filePath}`;
+          const expiresAt = Math.floor((Date.now() + FILE_TTL_MS) / 1000);
+          const token = signedFileToken(apiKey, match[1], match[2], expiresAt);
+          return `${base}${filePath}?t=${encodeURIComponent(token)}`;
+        },
       };
       const mcpServer = createFrostformMcpServer({ mode: 'http', store });
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
