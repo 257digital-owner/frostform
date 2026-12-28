@@ -101,7 +101,7 @@ export function Highlights() {
           onBlur={() => setPaused(false)}
         >
           <div className="highlight-card__quote-mark" aria-hidden="true"><Quote size={26} /></div>
-          <div className="highlight-card__content" key={index}>
+          <div className="highlight-card__content" key={index} id="highlight-panel" role="tabpanel" aria-labelledby={`highlight-tab-${index}`}>
             <blockquote>“{current.quote}”</blockquote>
             <div className="highlight-card__author">
               <span className="highlight-avatar" style={{ background: current.color }}>{current.initials}</span>
@@ -123,10 +123,12 @@ export function Highlights() {
               {HIGHLIGHTS.map((item, i) => (
                 <button
                   key={item.name}
+                  id={`highlight-tab-${i}`}
                   type="button"
                   role="tab"
                   aria-label={`Highlight: ${item.name}`}
                   aria-selected={i === index}
+                  aria-controls="highlight-panel"
                   className={i === index ? 'is-active' : ''}
                   onClick={() => setIndex(i)}
                 />

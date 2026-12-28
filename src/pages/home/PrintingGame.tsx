@@ -4,7 +4,6 @@ import {
   ArrowRight, ArrowUpRight, Box, Check, Play, Sparkles,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { onTabListKeyDown } from '../../components/a11y';
 
 const TOOLS = [
   { name: 'Blender', mark: 'B', tone: 'bambu' },
@@ -262,13 +261,12 @@ export function GameDevSection() {
                 decoding="async"
                 style={{ filter: matTab.filter }}
               />
-              <div className="material-tabs" role="tablist" aria-label="Preview material channels" onKeyDown={onTabListKeyDown}>
+              <div className="material-tabs" role="group" aria-label="Preview material channels">
                 {MATERIAL_TABS.map((tab) => (
                   <button
                     key={tab.id}
                     type="button"
-                    role="tab"
-                    aria-selected={matTab.id === tab.id}
+                    aria-pressed={matTab.id === tab.id}
                     className={matTab.id === tab.id ? 'is-active' : ''}
                     onClick={() => setMatTab(tab)}
                   >

@@ -604,7 +604,7 @@ export default function Workspace() {
         </div>
       </header>
 
-      <div className="ws-body" id="main-content" tabIndex={-1}>
+      <main className="ws-body" id="main-content" tabIndex={-1}>
         <nav className="ws-rail" aria-label="Workspace tools">
           <div className="ws-rail__main">
             {railItems.map((item) => (
@@ -672,7 +672,7 @@ export default function Workspace() {
             <div className="ws-stage__noise" />
           </div>
 
-          <div className="ws-viewer-wrap">
+          <div className="ws-viewer-wrap" id="ws-viewer-panel" role="tabpanel" aria-labelledby={`ws-shade-tab-${shading}`}>
             <ModelViewer
               spec={displaySpec}
               reveal={gen ? Math.min(1, gen.progress / 94) : undefined}
@@ -766,9 +766,11 @@ export default function Workspace() {
             {SHADING_MODES.map((item) => (
               <button
                 key={item.id}
+                id={`ws-shade-tab-${item.id}`}
                 type="button"
                 role="tab"
                 aria-selected={shading === item.id}
+                aria-controls="ws-viewer-panel"
                 className={shading === item.id ? 'is-active' : ''}
                 onClick={() => setShading(item.id)}
               >
@@ -926,7 +928,7 @@ export default function Workspace() {
           onExport={handleExport}
           onOpenSprites={() => setSpriteOpen(true)}
         />
-      </div>
+      </main>
       {spriteOpen && selectedModel.rig && (
         <SpriteModal key={selectedModel.id} spec={selectedModel} onClose={() => setSpriteOpen(false)} />
       )}

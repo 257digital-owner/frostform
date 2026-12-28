@@ -108,8 +108,10 @@ export function SpriteModal({ spec, onClose }: { spec: ModelSpec; onClose: () =>
         <div className="sprite-modal__tabs" role="tablist" aria-label="Sprite sheet type" onKeyDown={onTabListKeyDown}>
           <button
             type="button"
+            id="sprite-tab-anim"
             role="tab"
             aria-selected={tab === 'anim'}
+            aria-controls="sprite-panel"
             className={tab === 'anim' ? 'is-active' : ''}
             onClick={() => setTab('anim')}
           >
@@ -117,8 +119,10 @@ export function SpriteModal({ spec, onClose }: { spec: ModelSpec; onClose: () =>
           </button>
           <button
             type="button"
+            id="sprite-tab-turn"
             role="tab"
             aria-selected={tab === 'turn'}
+            aria-controls="sprite-panel"
             className={tab === 'turn' ? 'is-active' : ''}
             onClick={() => setTab('turn')}
           >
@@ -126,16 +130,18 @@ export function SpriteModal({ spec, onClose }: { spec: ModelSpec; onClose: () =>
           </button>
         </div>
 
-        <div className="sprite-modal__body">
+        <div className="sprite-modal__body" id="sprite-panel" role="tabpanel" aria-labelledby={tab === 'anim' ? 'sprite-tab-anim' : 'sprite-tab-turn'}>
           <div className="sprite-modal__preview">
             {tab === 'anim' && (
               <div className="sprite-rows" role="tablist" aria-label="Animation clip" onKeyDown={onTabListKeyDown}>
                 {(sheet?.labels ?? CLIP_LABELS).map((label, index) => (
                   <button
                     key={label}
+                    id={`sprite-row-tab-${index}`}
                     type="button"
                     role="tab"
                     aria-selected={row === index}
+                    aria-controls="sprite-preview"
                     className={row === index ? 'is-active' : ''}
                     onClick={() => setRow(index)}
                   >
@@ -145,7 +151,12 @@ export function SpriteModal({ spec, onClose }: { spec: ModelSpec; onClose: () =>
               </div>
             )}
 
-            <div className="sprite-window">
+            <div
+              className="sprite-window"
+              id="sprite-preview"
+              role={tab === 'anim' ? 'tabpanel' : undefined}
+              aria-labelledby={tab === 'anim' ? `sprite-row-tab-${row}` : undefined}
+            >
               {error && <div className="sprite-window__loading"><span>{error}</span></div>}
               {!error && tab === 'anim' && loadingSheet && (
                 <div className="sprite-window__loading">

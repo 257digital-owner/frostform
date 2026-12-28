@@ -224,8 +224,10 @@ export default function Agents() {
             <div className="agents-tabs" role="tablist" aria-label="MCP connection type" onKeyDown={onTabListKeyDown}>
               <button
                 type="button"
+                id="mcp-tab-local"
                 role="tab"
                 aria-selected={tab === 'local'}
+                aria-controls="mcp-panel"
                 className={tab === 'local' ? 'is-active' : ''}
                 onClick={() => setTab('local')}
               >
@@ -233,8 +235,10 @@ export default function Agents() {
               </button>
               <button
                 type="button"
+                id="mcp-tab-remote"
                 role="tab"
                 aria-selected={tab === 'remote'}
+                aria-controls="mcp-panel"
                 className={tab === 'remote' ? 'is-active' : ''}
                 onClick={() => setTab('remote')}
               >
@@ -243,7 +247,7 @@ export default function Agents() {
             </div>
 
             {tab === 'local' ? (
-              <div className="agents-panel" role="tabpanel">
+              <div className="agents-panel" id="mcp-panel" role="tabpanel" aria-labelledby="mcp-tab-local">
                 <ol className="agents-steps">
                   <li>
                     <strong>Get the code and install the packages.</strong>
@@ -279,7 +283,7 @@ export default function Agents() {
                 </ol>
               </div>
             ) : (
-              <div className="agents-panel" role="tabpanel">
+              <div className="agents-panel" id="mcp-panel" role="tabpanel" aria-labelledby="mcp-tab-remote">
                 <ol className="agents-steps">
                   <li>
                     <strong>Host the server.</strong>

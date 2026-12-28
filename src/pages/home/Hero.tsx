@@ -54,7 +54,7 @@ export function Hero() {
         <SnowField count={34} className="hero__snow" />
       </div>
 
-      <div className="hero__content">
+      <div className="hero__content" id="hero-panel" role="tabpanel" aria-labelledby={`hero-tab-${slide}`}>
         <button
           type="button"
           className="hero__announce"
@@ -175,9 +175,11 @@ export function Hero() {
         {SLIDES.map((s) => (
           <button
             key={s.id}
+            id={`hero-tab-${s.id}`}
             type="button"
             role="tab"
             aria-selected={slide === s.id}
+            aria-controls="hero-panel"
             className={slide === s.id ? 'is-active' : ''}
             onClick={() => setSlide(s.id)}
           >

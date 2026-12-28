@@ -188,9 +188,11 @@ export function WorkspacePanel({
         ] as const).map((tab) => (
           <button
             key={tab.id}
+            id={`ws-mode-tab-${tab.id}`}
             type="button"
             role="tab"
             aria-selected={mode === tab.id}
+            aria-controls="ws-mode-panel"
             className={mode === tab.id ? 'is-active' : ''}
             onClick={() => onModeChange(tab.id)}
           >
@@ -200,7 +202,7 @@ export function WorkspacePanel({
         ))}
       </div>
 
-      <div className="ws-panel__scroll">
+      <div className="ws-panel__scroll" id="ws-mode-panel" role="tabpanel" aria-labelledby={`ws-mode-tab-${mode}`}>
         {mode === 'text' && (
           <>
             <section className="ws-field">

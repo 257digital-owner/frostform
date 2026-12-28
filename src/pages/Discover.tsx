@@ -109,12 +109,14 @@ export default function Discover() {
         <div className="container">
           <div className="discover-toolbar">
             <div className="discover-filters" role="tablist" aria-label="Filter by category" onKeyDown={onTabListKeyDown}>
-              {COMMUNITY_CATEGORIES.map((item) => (
+              {COMMUNITY_CATEGORIES.map((item, i) => (
                 <button
                   key={item}
+                  id={`discover-tab-${i}`}
                   type="button"
                   role="tab"
                   aria-selected={category === item}
+                  aria-controls="discover-results"
                   className={category === item ? 'is-active' : ''}
                   onClick={() => setCategory(item)}
                 >
@@ -143,6 +145,11 @@ export default function Discover() {
             </div>
           </div>
 
+          <div
+            id="discover-results"
+            role="tabpanel"
+            aria-labelledby={`discover-tab-${Math.max(0, COMMUNITY_CATEGORIES.indexOf(category))}`}
+          >
           {posts.length === 0 ? (
             <div className="discover-empty">
               <span><Search size={26} /></span>
@@ -190,6 +197,7 @@ export default function Discover() {
               })}
             </div>
           )}
+          </div>
 
           <div className="discover-cta">
             <div>

@@ -41,7 +41,9 @@ function RouteEffects() {
       const id = decodeURIComponent(hash.slice(1));
       const timer = window.setTimeout(() => {
         const target = document.getElementById(id);
-        if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        if (!target) return;
+        const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        target.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
       }, 100);
       return () => window.clearTimeout(timer);
     }
