@@ -29,8 +29,12 @@ API key, and no paid plan.
 - **Text to 3D**: describe a character, prop or scene and the procedural engine
   builds a real mesh with materials.
 - **Image to 3D**: upload a PNG, JPG, WebP or HEIC image. Frostform removes a plain
-  background, then builds a solid 3D relief in the image's shape and colors. Print
-  files (STL, 3MF, OBJ) lie flat and fill the full 100 mm print size.
+  background (or keeps the full frame), then builds a solid 3D relief in the image's
+  shape and colors. Choose **Sculpted** for a deep dome or **Flat plaque** for a thin
+  keychain-style relief, and set the depth. Print files (STL, 3MF, OBJ) lie flat on the bed.
+- **Print zone and rescale**: the studio shows a 100 mm print-zone box around the
+  model. Set the longest side in millimeters (default 100 mm) and stretch X, Y and Z.
+  The preview, the CAD note and every STL, 3MF and OBJ export use the chosen size.
 - **Agent**: a guided brief form with starter ideas that turns a short brief
   into a model.
 - **One studio for 3D models and sprites**: switch between 3D Model, Image,

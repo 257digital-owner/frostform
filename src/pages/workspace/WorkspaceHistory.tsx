@@ -35,6 +35,7 @@ export function WorkspaceHistory({
 }: WorkspaceHistoryProps) {
   const { showToast } = useApp();
   const isImageRelief = selectedModel.family === 'relief' && Boolean(selectedModel.imageModel);
+  const printMm = selectedModel.rescale?.sizeMm ?? 100;
   const godotFile = `res://${slugify(selectedModel.title)}.glb`;
   const godotScript = `extends Node3D
 
@@ -170,8 +171,8 @@ func _ready() -> void:
           </div>
           <p className="ws-cad-note">
             {isImageRelief
-              ? 'Image models print flat: millimeters, Z-up, base at 0, image fills the 100 mm longest side.'
-              : 'CAD files use millimeters, Z-up, base at 0, longest side 100 mm.'}
+              ? `Image models print flat: millimeters, Z-up, base at 0, image fills the ${printMm} mm longest side.`
+              : `CAD files use millimeters, Z-up, base at 0, longest side ${printMm} mm.`}
           </p>
           <div className="ws-cad-links">
             <span>Open in CAD</span>

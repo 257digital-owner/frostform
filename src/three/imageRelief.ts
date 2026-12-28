@@ -81,11 +81,16 @@ export const buildImageRelief: Builder = (spec) => {
     return mask[sourceIndex(c, r)] === 1;
   };
 
-  // Thickness budget: a solid base, an inflated shoulder and image-driven surface detail.
-  const base = 0.08 * span;
-  const volume = (cutout ? 0.24 : 0.2) * span;
-  const detailAmp = 0.075 * span;
-  const shoulder = Math.max(4, 0.22 * spanCells);
+  // Relief look: sculpted builds a deep dome with surface detail; flat keeps a thin
+  // plaque with a small raised picture so the silhouette stays clean for keychains.
+  const style = spec.relief?.style ?? 'sculpted';
+  const depthInput = spec.relief?.depth ?? 1;
+  const depth = Number.isFinite(depthInput) ? Math.min(2.2, Math.max(0.35, depthInput)) : 1;
+  const flat = style === 'flat';
+  const base = (flat ? 0.06 : 0.08) * span;
+  const volume = (flat ? 0.05 : (cutout ? 0.24 : 0.2)) * span * (flat ? 1 : depth);
+  const detailAmp = (flat ? 0.028 : 0.075) * span * (flat ? 1 : depth);
+  const shoulder = Math.max(3, (flat ? 0.09 : 0.22) * spanCells);
 
   // Base + detail height per cell.
   const cellHeight = new Float32Array(cellCount);

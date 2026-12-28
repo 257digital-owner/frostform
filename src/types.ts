@@ -31,6 +31,19 @@ export interface ImageModelData {
 }
 
 export type ModelStyle = 'realistic' | 'clay' | 'lowpoly' | 'cute' | 'scifi';
+export type ReliefStyle = 'sculpted' | 'flat';
+
+/** Rescale and print-zone settings used by the viewer and all CAD exports. */
+export interface ModelRescale {
+  /** Longest side in millimeters for CAD and print exports. */
+  sizeMm: number;
+  /** Per-axis stretch (X width, Y height, Z depth in the studio view). */
+  x: number;
+  y: number;
+  z: number;
+}
+
+export const DEFAULT_RESCALE: ModelRescale = { sizeMm: 100, x: 1, y: 1, z: 1 };
 export type ModelDetail = 'high' | 'medium' | 'low';
 export type SourceType = 'factory' | 'text' | 'image' | 'agent' | 'sprite';
 export type ShadingMode = 'textured' | 'clay' | 'wireframe' | 'normals';
@@ -50,6 +63,10 @@ export interface ModelSpec {
   imageDataUrl?: string;
   /** Compact pixel grid built from an uploaded reference image for image-to-relief models. */
   imageModel?: ImageModelData;
+  /** Relief look options for image models. */
+  relief?: { style: ReliefStyle; depth: number };
+  /** Rescale and print-zone settings for the preview and CAD exports. */
+  rescale?: ModelRescale;
   generationMs?: number;
   /** Set when the model is a rigged Sprite character. */
   rig?: RigArchetype;

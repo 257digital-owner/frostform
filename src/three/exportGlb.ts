@@ -51,7 +51,7 @@ export async function exportModel(spec: ModelSpec, format: ExportFormat): Promis
       root.rotation.x = -Math.PI / 2;
       root.updateMatrixWorld(true);
     }
-    const mesh = collectCadTriangles(root);
+    const mesh = collectCadTriangles(root, spec.rescale?.sizeMm ?? 100);
     if (format === 'STL') downloadBlob(buildBinarySTL(mesh, spec.title), filename);
     else if (format === 'OBJ') downloadBlob(buildOBJ(mesh, spec.title), filename);
     else downloadBlob(build3MF(mesh, spec.title), filename);

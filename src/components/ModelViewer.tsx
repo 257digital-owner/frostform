@@ -4,7 +4,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import type { ModelSpec, ModelStats, ShadingMode } from '../types';
 import type { RigClipName } from '../three/rig';
-import { buildModel, computeStats, disposeModel } from '../three/procedural';
+import { PRINT_ZONE_UNITS, buildModel, computeStats, disposeModel } from '../three/procedural';
 import { FamilyGlyph } from './Brand';
 
 export interface ViewerApi {
@@ -18,6 +18,8 @@ interface ModelViewerProps {
   shading?: ShadingMode;
   autoRotate?: boolean;
   showGrid?: boolean;
+  /** Show the 100 mm print-zone box around the model. */
+  showZone?: boolean;
   animate?: boolean;
   clip?: RigClipName;
   interactive?: boolean;
@@ -139,6 +141,7 @@ export function ModelViewer({
   shading = 'textured',
   autoRotate = true,
   showGrid = true,
+  showZone = true,
   animate = true,
   clip = 'Idle',
   interactive = true,
@@ -155,6 +158,7 @@ export function ModelViewer({
   const controlsRef = useRef<OrbitControls | null>(null);
   const rootRef = useRef<THREE.Group | null>(null);
   const gridRef = useRef<THREE.GridHelper | null>(null);
+  const zoneRef = useRef<THREE.Group | null>(null);
   const glowRingRef = useRef<THREE.Mesh | null>(null);
   const envTextureRef = useRef<THREE.Texture | null>(null);
   const mixerRef = useRef<THREE.AnimationMixer | null>(null);
@@ -165,21 +169,21 @@ export function ModelViewer({
   const [failed, setFailed] = useState(false);
 
   const stateRef = useRef<{
-    shading: ShadingMode; autoRotate: boolean; showGrid: boolean; animate: boolean;
+    shading: ShadingMode; autoRotate: boolean; showGrid: boolean; showZone: boolean; animate: boolean;
     interactive: boolean; clip: RigClipName; reveal?: number;
-  }>({ shading, autoRotate, showGrid, animate, interactive, clip, reveal });
+  }>({ shading, autoRotate, showGrid, showZone, animate, interactive, clip, reveal });
   onStatsRef.current = onStats;
   onReadyRef.current = onReady;
 
   // Keep the animation loop in sync with the latest props.
   useEffect(() => {
-    stateRef.current = { shading, autoRotate, showGrid, animate, interactive, clip, reveal };
+    stateRef.current = { shading, autoRotate, showGrid, showZone, animate, interactive, clip, reveal };
     const controls = controlsRef.current;
     if (controls) {
       controls.enabled = interactive;
       controls.autoRotate = autoRotate && interactive;
     }
-  }, [shading, autoRotate, showGrid, animate, interactive, clip, reveal]);
+  }, [shading, autoRotate, showGrid, showZone, animate, interactive, clip, reveal]);
 
   // Initialise the renderer, scene, camera, environment and stage.
   useEffect(() => {
@@ -333,6 +337,26 @@ export function ModelViewer({
     stage.add(grid);
     gridRef.current = grid;
 
+    // Print-zone box: 100 mm on each side. The model scales inside it to the chosen size.
+    const zone = new THREE.Group();
+    const zoneMat = new THREE.LineBasicMaterial({ color: 0x7af3d0, transparent: true, opacity: 0.42 });
+    const zoneBox = new THREE.LineSegments(
+      new THREE.EdgesGeometry(new THREE.BoxGeometry(PRINT_ZONE_UNITS, PRINT_ZONE_UNITS, PRINT_ZONE_UNITS)),
+      zoneMat,
+    );
+    zoneBox.position.y = PRINT_ZONE_UNITS / 2;
+    zone.add(zoneBox);
+    const zoneFloor = new THREE.LineSegments(
+      new THREE.EdgesGeometry(new THREE.PlaneGeometry(PRINT_ZONE_UNITS, PRINT_ZONE_UNITS)),
+      zoneMat,
+    );
+    zoneFloor.rotation.x = -Math.PI / 2;
+    zoneFloor.position.y = 0.006;
+    zone.add(zoneFloor);
+    zone.visible = stateRef.current.interactive && stateRef.current.showZone;
+    stage.add(zone);
+    zoneRef.current = zone;
+
     scene.add(stage);
 
     const resize = () => {
@@ -381,6 +405,8 @@ export function ModelViewer({
 
       const gridHelper = gridRef.current;
       if (gridHelper) gridHelper.visible = state.showGrid;
+      const zoneGroup = zoneRef.current;
+      if (zoneGroup) zoneGroup.visible = state.interactive && state.showZone;
       const ring = glowRingRef.current;
       if (ring) {
         const mat = ring.material as THREE.MeshBasicMaterial;
@@ -451,6 +477,7 @@ export function ModelViewer({
       cameraRef.current = null;
       controlsRef.current = null;
       gridRef.current = null;
+      zoneRef.current = null;
       glowRingRef.current = null;
     };
   }, []);
@@ -515,6 +542,18 @@ export function ModelViewer({
     if (ring) {
       const color = new THREE.Color(spec.colors[2]).lerp(new THREE.Color('#b8ff5c'), 0.45);
       (ring.material as THREE.MeshBasicMaterial).color.copy(color);
+    }
+
+    // Zone color: amber when the model sticks out of the 100 mm print zone.
+    const zoneGroup = zoneRef.current;
+    if (zoneGroup) {
+      const bounds = new THREE.Box3().setFromObject(root);
+      const overflow = Math.max(-bounds.min.x, bounds.max.x, -bounds.min.z, bounds.max.z) > PRINT_ZONE_UNITS / 2 + 0.08
+        || bounds.max.y > PRINT_ZONE_UNITS + 0.08;
+      const zoneMat = zoneGroup.children[0] instanceof THREE.LineSegments
+        ? zoneGroup.children[0].material as THREE.LineBasicMaterial
+        : null;
+      zoneMat?.color.set(overflow ? '#ffb86b' : '#7af3d0');
     }
     if (!buildingNow) onStatsRef.current?.(computeStats(root));
 

@@ -3,12 +3,12 @@ import * as THREE from 'three';
 /**
  * CAD / 3D-printing exporters.
  * All files use millimeters, Z-up orientation, a base sitting on Z = 0,
- * and are scaled so the longest side is 100 mm.
+ * and are scaled so the longest side matches the model's rescale size (100 mm by default).
  */
-const TARGET_MM = 100;
-
 export interface CadMeshData {
   title: string;
+  /** Longest side of the exported mesh in millimeters. */
+  longestMm: number;
   positions: Float32Array;
   triangleColors: Uint16Array;
   triangleGroups: Uint16Array;
@@ -52,7 +52,7 @@ function faceNormal(p: Float32Array, o: number): [number, number, number] {
   return [nx, ny, nz];
 }
 
-export function collectCadTriangles(root: THREE.Object3D): CadMeshData {
+export function collectCadTriangles(root: THREE.Object3D, targetMm = 100): CadMeshData {
   const raw: number[] = [];
   const palette: string[] = [];
   const paletteIndex = new Map<string, number>();
@@ -164,8 +164,9 @@ export function collectCadTriangles(root: THREE.Object3D): CadMeshData {
     if (z < minZ) minZ = z;
     if (z > maxZ) maxZ = z;
   }
+  const longestMm = Math.min(400, Math.max(10, targetMm));
   const maxDim = Math.max(maxX - minX, maxY - minY, maxZ - minZ, 0.0001);
-  const scale = TARGET_MM / maxDim;
+  const scale = longestMm / maxDim;
   const centerX = (minX + maxX) / 2;
   const centerZ = (minZ + maxZ) / 2;
 
@@ -179,6 +180,7 @@ export function collectCadTriangles(root: THREE.Object3D): CadMeshData {
 
   return {
     title: root.name || 'Frostform model',
+    longestMm,
     positions,
     triangleColors: Uint16Array.from(triangleColors),
     triangleGroups: Uint16Array.from(triangleGroups),
@@ -270,7 +272,7 @@ export function buildOBJ(data: CadMeshData, title: string): Blob {
   const lines = [
     '# Frostform OBJ export',
     `# ${sanitizeObjName(title)}`,
-    '# Units: millimeters | Z-up | base on Z = 0 | longest side 100 mm',
+    `# Units: millimeters | Z-up | base on Z = 0 | longest side ${data.longestMm} mm`,
     `o ${sanitizeObjName(title).replace(/\s+/g, '_')}`,
     ...vLines,
     ...nLines,

@@ -8,7 +8,8 @@ import {
   type ReactNode,
 } from 'react';
 import { FACTORY_MODELS } from '../data';
-import type { ModelSpec, ToastMessage, User } from '../types';
+import { DEFAULT_RESCALE } from '../types';
+import type { ModelRescale, ModelSpec, ToastMessage, User } from '../types';
 
 const STORAGE_KEY = 'frostform-v1';
 
@@ -17,6 +18,7 @@ interface Persisted {
   customModels: ModelSpec[];
   selectedId: string;
   likes: Record<string, boolean>;
+  rescales?: Record<string, ModelRescale>;
 }
 
 function loadInitial(): Partial<Persisted> {
@@ -51,6 +53,8 @@ interface AppContextValue {
   selectModel: (id: string) => void;
   addModel: (model: ModelSpec) => void;
   deleteModel: (id: string) => void;
+  setModelRescale: (id: string, patch: Partial<ModelRescale>) => void;
+  resetModelRescale: (id: string) => void;
   toggleLike: (id: string) => void;
   isLiked: (id: string, baseLikes?: number) => boolean;
   showToast: (text: string, tone?: ToastMessage['tone']) => void;
@@ -64,12 +68,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [customModels, setCustomModels] = useState<ModelSpec[]>(initial.customModels ?? []);
   const [selectedId, setSelectedId] = useState<string>(initial.selectedId ?? 'factory-relic');
   const [likes, setLikes] = useState<Record<string, boolean>>(initial.likes ?? {});
+  const [rescales, setRescales] = useState<Record<string, ModelRescale>>(initial.rescales ?? {});
   const [authMode, setAuthMode] = useState<'login' | 'signup' | null>(null);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
-  const models = useMemo(() => [...customModels, ...FACTORY_MODELS], [customModels]);
+  const models = useMemo(
+    () => [...customModels, ...FACTORY_MODELS].map((model) => (
+      rescales[model.id] ? { ...model, rescale: rescales[model.id] } : model
+    )),
+    [customModels, rescales],
+  );
   const selectedModel = useMemo(
     () => models.find((m) => m.id === selectedId) ?? FACTORY_MODELS.find((m) => m.id === 'factory-relic')!,
     [models, selectedId],
@@ -79,12 +89,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     try {
       // Reference images can be large data URLs; keep them in memory only.
       const slimModels = customModels.map((model) => ({ ...model, imageDataUrl: undefined }));
-      const payload: Persisted = { user, customModels: slimModels, selectedId, likes };
+      const payload: Persisted = { user, customModels: slimModels, selectedId, likes, rescales };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
     } catch {
       // Storage can be unavailable in private mode; the app still works in memory.
     }
-  }, [user, customModels, selectedId, likes]);
+  }, [user, customModels, selectedId, likes, rescales]);
 
   useEffect(() => {
     if (!toast) return;
@@ -132,6 +142,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [showToast],
   );
 
+  const setModelRescale = useCallback((id: string, patch: Partial<ModelRescale>) => {
+    setRescales((prev) => {
+      const current = prev[id] ?? DEFAULT_RESCALE;
+      return { ...prev, [id]: { ...current, ...patch } };
+    });
+  }, []);
+  const resetModelRescale = useCallback((id: string) => {
+    setRescales((prev) => {
+      if (!prev[id]) return prev;
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+  }, []);
+
   const toggleLike = useCallback((id: string) => {
     setLikes((prev) => ({ ...prev, [id]: !prev[id] }));
   }, []);
@@ -158,6 +183,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     selectModel,
     addModel,
     deleteModel,
+    setModelRescale,
+    resetModelRescale,
     toggleLike,
     isLiked,
     showToast,

@@ -6,7 +6,7 @@ import {
 import {
   AGENT_SHORTCUTS, ENGINE_OPTIONS, PROMPT_SUGGESTIONS, STYLE_OPTIONS,
 } from '../../data';
-import type { ModelStyle, RigArchetype } from '../../types';
+import type { ModelStyle, ReliefStyle, RigArchetype } from '../../types';
 import { RIG_ARCHETYPES } from '../../three/rig';
 import { formatBytes, isLikelyImage, type ImageInput } from './imagePalette';
 
@@ -22,7 +22,7 @@ const SPRITE_PROMPTS = [
 
 const MODE_COPY: Record<GenMode, { title: string; badge: string; note: string }> = {
   text: { title: '3D Model', badge: 'Frostform Detail', note: 'Turn a prompt or image into a textured, export-ready 3D asset.' },
-  image: { title: '3D Model', badge: 'Frostform Detail', note: 'Turn your image into a solid 3D relief in its shape and colors. Print exports fill the full 100 mm and sit flat on the bed.' },
+  image: { title: '3D Model', badge: 'Frostform Detail', note: 'Turn your image into a solid 3D relief in its shape and colors. Pick a relief look, cut the background out or keep the full frame, and set the print size.' },
   agent: { title: '3D Model', badge: 'Frostform Detail', note: 'Turn a prompt or image into a textured, export-ready 3D asset.' },
   sprite: { title: 'Sprite Studio', badge: 'Rig v1', note: 'Generate a rigged character with working arms and legs. Export sprite sheets and animated GLB.' },
 };
@@ -44,6 +44,8 @@ interface WorkspacePanelProps {
   imageLoading: boolean;
   onImageFile: (file: File) => void;
   onClearImage: () => void;
+  imageOptions: { style: ReliefStyle; depth: number; removeBackground: boolean };
+  onImageOptionsChange: (patch: Partial<{ style: ReliefStyle; depth: number; removeBackground: boolean }>) => void;
   rigType: 'auto' | RigArchetype;
   onRigTypeChange: (value: 'auto' | RigArchetype) => void;
   generating: boolean;
@@ -83,8 +85,8 @@ function ToggleRow({
 export function WorkspacePanel({
   mode, onModeChange, prompt, onPromptChange, style, onStyleChange,
   engine, onEngineChange, texture, onTextureChange, hd, onHdChange,
-  imageInput, imageLoading, onImageFile, onClearImage, rigType, onRigTypeChange,
-  generating, onGenerate,
+  imageInput, imageLoading, onImageFile, onClearImage, imageOptions, onImageOptionsChange,
+  rigType, onRigTypeChange, generating, onGenerate,
 }: WorkspacePanelProps) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [dragOver, setDragOver] = useState(false);
@@ -247,6 +249,54 @@ export function WorkspacePanel({
                 event.target.value = '';
               }}
             />
+            {imageInput && (
+              <div className="ws-field ws-field--sub">
+                <div className="ws-field__label">
+                  <span>Relief look</span>
+                  <small>{imageOptions.style === 'flat' ? 'Thin plaque' : 'Deep sculpt'}</small>
+                </div>
+                <div className="ws-segment" role="group" aria-label="Relief style">
+                  <button
+                    type="button"
+                    className={imageOptions.style === 'sculpted' ? 'is-active' : ''}
+                    aria-pressed={imageOptions.style === 'sculpted'}
+                    onClick={() => onImageOptionsChange({ style: 'sculpted' })}
+                  >
+                    Sculpted
+                  </button>
+                  <button
+                    type="button"
+                    className={imageOptions.style === 'flat' ? 'is-active' : ''}
+                    aria-pressed={imageOptions.style === 'flat'}
+                    onClick={() => onImageOptionsChange({ style: 'flat' })}
+                  >
+                    Flat plaque
+                  </button>
+                </div>
+                <label className="ws-range">
+                  <span>Depth</span>
+                  <input
+                    type="range"
+                    min={0.4}
+                    max={2}
+                    step={0.1}
+                    value={imageOptions.depth}
+                    disabled={imageOptions.style === 'flat'}
+                    onChange={(event) => onImageOptionsChange({ depth: Number(event.target.value) })}
+                    aria-label="Relief depth"
+                  />
+                  <em>{imageOptions.depth.toFixed(1)}×</em>
+                </label>
+                <div className="ws-toggles">
+                  <ToggleRow
+                    title="Remove background"
+                    note="Cut the subject out; turn off to keep the whole frame"
+                    checked={imageOptions.removeBackground}
+                    onChange={(value) => onImageOptionsChange({ removeBackground: value })}
+                  />
+                </div>
+              </div>
+            )}
             <div className="ws-field ws-field--sub">
               <div className="ws-field__label">
                 <span>Prompt <em>optional</em></span>

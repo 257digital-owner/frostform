@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import type { ImageModelData, ModelDetail, ModelSpec, ModelStats, ModelStyle, RigArchetype, ShapeFamily, SourceType } from '../types';
+import { DEFAULT_RESCALE } from '../types';
+import type { ImageModelData, ModelDetail, ModelRescale, ModelSpec, ModelStats, ModelStyle, ReliefStyle, RigArchetype, ShapeFamily, SourceType } from '../types';
 import { tint } from './core';
 import { creatureBuilders } from './creatures';
 import { techBuilders } from './tech';
@@ -14,6 +15,14 @@ import { buildImageRelief } from './imageRelief';
 
 type Builder = (spec: ModelSpec) => THREE.Group;
 type Palette = [string, string, string];
+
+/** Print-zone mapping: 100 mm equals 3 scene units in the studio view. */
+export const PRINT_ZONE_MM = 100;
+export const PRINT_ZONE_UNITS = 3;
+
+function clampRescale(value: number, min: number, max: number): number {
+  return Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : 1;
+}
 
 const BUILDERS = {
   ...creatureBuilders,
@@ -386,6 +395,8 @@ export interface GenerateOptions {
   rig?: RigArchetype;
   imageDataUrl?: string;
   imageModel?: ImageModelData;
+  relief?: { style: ReliefStyle; depth: number };
+  rescale?: ModelRescale;
   title?: string;
   id?: string;
   generationMs?: number;
@@ -414,6 +425,8 @@ export function generateModelSpec(prompt: string, opts: GenerateOptions = {}): M
     source: opts.source ?? 'text',
     imageDataUrl: opts.imageDataUrl,
     imageModel: opts.imageModel,
+    relief: opts.relief,
+    rescale: opts.rescale,
     generationMs: opts.generationMs,
     rig: opts.rig,
     detail: opts.detail,
@@ -435,12 +448,22 @@ export function buildModel(spec: ModelSpec): THREE.Group {
     inner.updateMatrixWorld(true);
   }
 
+  // Rescale: stretch the shape per axis, then map the longest side into the print zone.
+  const rescale = spec.rescale ?? DEFAULT_RESCALE;
+  const sx = clampRescale(rescale.x, 0.25, 4);
+  const sy = clampRescale(rescale.y, 0.25, 4);
+  const sz = clampRescale(rescale.z, 0.25, 4);
+  if (sx !== 1 || sy !== 1 || sz !== 1) {
+    inner.scale.x *= sx;
+    inner.scale.y *= sy;
+    inner.scale.z *= sz;
+    inner.updateMatrixWorld(true);
+  }
   const box = new THREE.Box3().setFromObject(inner);
   const size = box.getSize(new THREE.Vector3());
-  const scale = Math.min(
-    2.58 / Math.max(size.y, 0.01),
-    3.2 / Math.max(size.x, size.z, 0.01),
-  );
+  const longest = Math.max(size.x, size.y, size.z, 0.01);
+  const sizeMm = clampRescale(rescale.sizeMm, 10, 400);
+  const scale = (PRINT_ZONE_UNITS * sizeMm / PRINT_ZONE_MM) / longest;
   inner.scale.multiplyScalar(scale);
   inner.updateMatrixWorld(true);
 

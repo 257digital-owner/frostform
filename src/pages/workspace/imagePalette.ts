@@ -219,16 +219,23 @@ function bytesToBase64(bytes: Uint8Array): string {
  * Each cell stores its color and a depth value (0 = no geometry).
  * Transparent images keep their alpha silhouette; flat-color backgrounds are removed.
  */
-function analyzeImage(source: HTMLCanvasElement, width: number, height: number): ImageModelData {
+function analyzeImage(
+  source: CanvasImageSource,
+  width: number,
+  height: number,
+  maxGrid = IMAGE_GRID_MAX,
+  removeBackground = true,
+): ImageModelData {
+  const grid = Math.min(256, Math.max(24, Math.round(maxGrid)));
   const aspect = width / Math.max(1, height);
   let cols: number;
   let rows: number;
   if (aspect >= 1) {
-    cols = IMAGE_GRID_MAX;
-    rows = Math.max(8, Math.round(IMAGE_GRID_MAX / aspect));
+    cols = grid;
+    rows = Math.max(8, Math.round(grid / aspect));
   } else {
-    rows = IMAGE_GRID_MAX;
-    cols = Math.max(8, Math.round(IMAGE_GRID_MAX * aspect));
+    rows = grid;
+    cols = Math.max(8, Math.round(grid * aspect));
   }
 
   const work = document.createElement('canvas');
@@ -251,7 +258,10 @@ function analyzeImage(source: HTMLCanvasElement, width: number, height: number):
   const mask = new Uint8Array(total);
   let cutout = false;
 
-  if (hasAlpha) {
+  if (!removeBackground) {
+    // Keep the whole rectangle so the image frame, margins and aspect stay intact.
+    mask.fill(1);
+  } else if (hasAlpha) {
     cutout = true;
     for (let i = 0; i < total; i++) mask[i] = px[i * 4 + 3] >= 110 ? 1 : 0;
   } else {
@@ -266,12 +276,43 @@ function analyzeImage(source: HTMLCanvasElement, width: number, height: number):
       reached[i] = 1;
       queue[tail++] = i;
     };
+    // Adaptive tolerance from the border colors: flat backdrops stay tight, noisy or
+    // gradient backdrops get more room so the whole background is removed.
+    let sumR = 0;
+    let sumG = 0;
+    let sumB = 0;
+    let borderCount = 0;
+    const sampleStep = Math.max(1, Math.round(Math.max(cols, rows) / 48));
+    const walkBorder = (visitPixel: (o: number) => void) => {
+      for (let r = 0; r < rows; r += sampleStep) {
+        for (let c = 0; c < cols; c += sampleStep) {
+          if (r !== 0 && c !== 0 && r !== rows - 1 && c !== cols - 1) continue;
+          visitPixel((r * cols + c) * 4);
+        }
+      }
+    };
+    walkBorder((o) => {
+      sumR += px[o];
+      sumG += px[o + 1];
+      sumB += px[o + 2];
+      borderCount += 1;
+    });
+    const meanR = borderCount ? sumR / borderCount : 0;
+    const meanG = borderCount ? sumG / borderCount : 0;
+    const meanB = borderCount ? sumB / borderCount : 0;
+    let spread = 0;
+    walkBorder((o) => {
+      spread += Math.hypot(px[o] - meanR, px[o + 1] - meanG, px[o + 2] - meanB);
+    });
+    if (borderCount) spread /= borderCount;
+    const TOLERANCE = Math.max(20, Math.min(52, 18 + spread * 1.5));
+    const borderNearWhite = meanR + meanG + meanB > 690;
+
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
         if (r === 0 || c === 0 || r === rows - 1 || c === cols - 1) seed(r * cols + c);
       }
     }
-    const TOLERANCE = 24;
     while (head < tail) {
       const i = queue[head++];
       const r = Math.floor(i / cols);
@@ -283,7 +324,16 @@ function analyzeImage(source: HTMLCanvasElement, width: number, height: number):
       const visit = (j: number) => {
         if (reached[j]) return;
         const q = j * 4;
-        if (Math.hypot(px[q] - pr, px[q + 1] - pg, px[q + 2] - pb) <= TOLERANCE) seed(j);
+        const qr = px[q];
+        const qg = px[q + 1];
+        const qb = px[q + 2];
+        const dist = Math.hypot(qr - pr, qg - pg, qb - pb);
+        // Pale backdrops can drift darker in a soft shadow; the white rule only
+        // applies to pale, neutral pixels so dark subjects are never eaten.
+        const whiteEdge = borderNearWhite
+          && qr + qg + qb > 630
+          && Math.abs(qr - qg) < 26 && Math.abs(qg - qb) < 26;
+        if (dist <= TOLERANCE || whiteEdge) seed(j);
       };
       if (c > 0) visit(i - 1);
       if (c < cols - 1) visit(i + 1);
@@ -339,19 +389,37 @@ function analyzeImage(source: HTMLCanvasElement, width: number, height: number):
     cutout = false;
   }
 
-  // Depth from brightness and saturation, then a light blur so photos become smooth reliefs.
-  const heights = new Float32Array(total);
+  // Depth from brightness, saturation and local edge strength, then a light blur so
+  // photos become smooth reliefs with crisp ridges instead of flat brightness bumps.
+  const lums = new Float32Array(total);
   for (let i = 0; i < total; i++) {
-    if (!mask[i]) continue;
     const o = i * 4;
-    const r = px[o] / 255;
-    const g = px[o + 1] / 255;
-    const b = px[o + 2] / 255;
-    const max = Math.max(r, g, b);
-    const min = Math.min(r, g, b);
-    const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-    const sat = max > 0.001 ? (max - min) / max : 0;
-    heights[i] = 0.2 + 0.58 * lum + 0.22 * sat;
+    lums[i] = (0.299 * px[o] + 0.587 * px[o + 1] + 0.114 * px[o + 2]) / 255;
+  }
+  const heights = new Float32Array(total);
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const i = r * cols + c;
+      if (!mask[i]) continue;
+      const o = i * 4;
+      const rr = px[o] / 255;
+      const gg = px[o + 1] / 255;
+      const bb = px[o + 2] / 255;
+      const max = Math.max(rr, gg, bb);
+      const min = Math.min(rr, gg, bb);
+      const sat = max > 0.001 ? (max - min) / max : 0;
+      const at = (cr: number, cc: number): number => {
+        if (cr < 0 || cc < 0 || cr >= rows || cc >= cols) return lums[i];
+        const j = cr * cols + cc;
+        return mask[j] ? lums[j] : lums[i];
+      };
+      const gx = (at(r - 1, c + 1) + 2 * at(r, c + 1) + at(r + 1, c + 1))
+        - (at(r - 1, c - 1) + 2 * at(r, c - 1) + at(r + 1, c - 1));
+      const gy = (at(r + 1, c - 1) + 2 * at(r + 1, c) + at(r + 1, c + 1))
+        - (at(r - 1, c - 1) + 2 * at(r - 1, c) + at(r - 1, c + 1));
+      const edge = Math.min(1, Math.hypot(gx, gy) / 2.2);
+      heights[i] = 0.12 + 0.5 * lums[i] + 0.2 * sat + 0.24 * edge;
+    }
   }
   const blurred = new Float32Array(total);
   for (let r = 0; r < rows; r++) {
@@ -396,7 +464,10 @@ export function imageTitleFromName(name: string): string {
   return /relief$/i.test(titled) ? titled : `${titled} Relief`;
 }
 
-export async function readImageFile(file: File): Promise<ImageInput> {
+export async function readImageFile(
+  file: File,
+  options: { maxGrid?: number; removeBackground?: boolean } = {},
+): Promise<ImageInput> {
   if (file.size === 0) {
     throw new Error('That image file is empty.');
   }
@@ -451,7 +522,7 @@ export async function readImageFile(file: File): Promise<ImageInput> {
   try {
     sampleCtx.drawImage(canvas, 0, 0, 56, 56);
     colors = makePalette(sampleCtx.getImageData(0, 0, 56, 56).data);
-    model = analyzeImage(canvas, img.width, img.height);
+    model = analyzeImage(canvas, img.width, img.height, options.maxGrid, options.removeBackground ?? true);
   } catch {
     throw new Error('This image could not be processed. Try a PNG, JPG or WebP file.');
   }
@@ -465,6 +536,15 @@ export async function readImageFile(file: File): Promise<ImageInput> {
     colors,
     model,
   };
+}
+
+/** Re-run the mask and depth grid from the stored preview image after an option change. */
+export async function reanalyzeImage(
+  input: ImageInput,
+  options: { maxGrid?: number; removeBackground?: boolean } = {},
+): Promise<ImageModelData> {
+  const img = await loadImage(input.dataUrl);
+  return analyzeImage(img, img.width || input.width, img.height || input.height, options.maxGrid, options.removeBackground ?? true);
 }
 
 export function formatBytes(bytes: number): string {

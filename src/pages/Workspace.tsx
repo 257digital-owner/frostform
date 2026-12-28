@@ -3,11 +3,12 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Box, Camera, Check, CircleDot, Compass, Film, Folder, FolderOpen, Grid3X3,
   HelpCircle, History, Image as ImageIcon, Images, Layers, LoaderCircle, Maximize2, Minimize2,
-  Orbit, Pause, PersonStanding, Play, Printer, RotateCcw, Settings, Share2, Sparkles, Upload,
+  Orbit, Pause, PersonStanding, Play, Printer, RotateCcw, Ruler, Settings, Share2, Sparkles, Upload,
 } from 'lucide-react';
 import { ENGINE_OPTIONS, FAMILY_LABEL, STYLE_OPTIONS } from '../data';
 import { useApp } from '../context/AppContext';
-import type { ModelDetail, ModelSpec, ModelStats, ModelStyle, RigArchetype, ShadingMode, ShapeFamily } from '../types';
+import { DEFAULT_RESCALE } from '../types';
+import type { ModelDetail, ModelRescale, ModelSpec, ModelStats, ModelStyle, ReliefStyle, RigArchetype, ShadingMode, ShapeFamily } from '../types';
 import { FrostformLogo } from '../components/Brand';
 import { ModelViewer, type ViewerApi } from '../components/ModelViewer';
 import { detectFamily, generateModelSpec } from '../three/procedural';
@@ -16,7 +17,7 @@ import { RIG_CLIP_INFO, RIG_JOINTS, detectArchetype, type RigClipName } from '..
 import { WorkspacePanel, type GenMode } from './workspace/WorkspacePanel';
 import { WorkspaceHistory } from './workspace/WorkspaceHistory';
 import { SpriteModal } from './workspace/SpriteModal';
-import { imageTitleFromName, isLikelyImage, readImageFile, type ImageInput } from './workspace/imagePalette';
+import { imageTitleFromName, isLikelyImage, readImageFile, reanalyzeImage, type ImageInput } from './workspace/imagePalette';
 
 interface GenStep {
   at: number;
@@ -78,7 +79,7 @@ const NUMBER = new Intl.NumberFormat('en-US');
 export default function Workspace() {
   const {
     user, models, selectedId, selectedModel, addModel, selectModel, deleteModel,
-    showToast, openAuth, openAbout,
+    setModelRescale, resetModelRescale, showToast, openAuth, openAbout,
   } = useApp();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -95,6 +96,11 @@ export default function Workspace() {
   const [imageLoading, setImageLoading] = useState(false);
   const [dropActive, setDropActive] = useState(false);
   const imageJobRef = useRef(0);
+  const [imageOptions, setImageOptions] = useState<{ style: ReliefStyle; depth: number; removeBackground: boolean }>({
+    style: 'sculpted', depth: 1, removeBackground: true,
+  });
+  const [showZone, setShowZone] = useState(true);
+  const [scaleOpen, setScaleOpen] = useState(false);
   const [shading, setShading] = useState<ShadingMode>('textured');
   const [autoRotate, setAutoRotate] = useState(true);
   const [showGrid, setShowGrid] = useState(true);
@@ -147,7 +153,7 @@ export default function Workspace() {
     imageJobRef.current = job;
     setImageLoading(true);
     try {
-      const result = await readImageFile(file);
+      const result = await readImageFile(file, { removeBackground: imageOptions.removeBackground });
       if (imageJobRef.current !== job) return;
       setImageInput(result);
       setMode('image');
@@ -158,7 +164,23 @@ export default function Workspace() {
     } finally {
       if (imageJobRef.current === job) setImageLoading(false);
     }
-  }, [showToast]);
+  }, [showToast, imageOptions.removeBackground]);
+
+  const handleImageOptionsChange = useCallback((patch: Partial<{ style: ReliefStyle; depth: number; removeBackground: boolean }>) => {
+    setImageOptions((prev) => ({ ...prev, ...patch }));
+    if (patch.removeBackground !== undefined && imageInput) {
+      const job = imageJobRef.current + 1;
+      imageJobRef.current = job;
+      reanalyzeImage(imageInput, { removeBackground: patch.removeBackground })
+        .then((model) => {
+          if (imageJobRef.current !== job) return;
+          setImageInput((prev) => (prev ? { ...prev, model } : prev));
+        })
+        .catch(() => {
+          if (imageJobRef.current === job) showToast('Could not update the image mask. Try another image.', 'error');
+        });
+    }
+  }, [imageInput, showToast]);
 
   // Accept image drops anywhere in Studio (not only on the small drop zone) and pasted images.
   useEffect(() => {
@@ -245,6 +267,14 @@ export default function Workspace() {
       : undefined;
     const detail: ModelDetail = engine === 'flagship' ? 'high' : engine === 'balanced' ? 'medium' : 'low';
     // Build the real spec immediately so the viewport shows it assembling live.
+    // Image models re-run the mask at the engine's grid size so fine detail survives.
+    let imageModel = jobMode === 'image' && imageInput ? imageInput.model : undefined;
+    let relief: { style: ReliefStyle; depth: number } | undefined;
+    if (jobMode === 'image' && imageInput) {
+      const maxGrid = engine === 'flagship' ? 160 : engine === 'balanced' ? 128 : 96;
+      imageModel = await reanalyzeImage(imageInput, { maxGrid, removeBackground: imageOptions.removeBackground });
+      relief = { style: imageOptions.style, depth: imageOptions.depth };
+    }
     const spec = generateModelSpec(effectivePrompt, {
       source: jobMode === 'sprite' ? 'sprite' : jobMode === 'image' ? 'image' : jobMode === 'agent' ? 'agent' : 'text',
       style: effectiveStyle,
@@ -254,7 +284,8 @@ export default function Workspace() {
       detail,
       colors: jobMode === 'image' && imageInput ? imageInput.colors : undefined,
       imageDataUrl: jobMode === 'image' && imageInput ? imageInput.dataUrl : undefined,
-      imageModel: jobMode === 'image' && imageInput ? imageInput.model : undefined,
+      imageModel,
+      relief,
     });
     if (rig) {
       setAutoRotate(false);
@@ -313,7 +344,8 @@ export default function Workspace() {
         const extra = selectedModel.rig ? ' with rig and 6 clips' : '';
         showToast(`Downloaded ${filename}${extra}`, 'success');
       } else {
-        showToast(`Downloaded ${filename} (100 mm, Z-up) for CAD.`, 'success');
+        const mm = selectedModel.rescale?.sizeMm ?? 100;
+        showToast(`Downloaded ${filename} (${mm} mm, Z-up) for CAD.`, 'success');
       }
     } catch {
       showToast('Could not export this model. Try another one.', 'error');
@@ -406,6 +438,15 @@ export default function Workspace() {
 
   const initial = (user?.name || 'G').trim().charAt(0).toUpperCase();
   const displaySpec = gen ? gen.previewSpec : selectedModel;
+  const activeRescale: ModelRescale = selectedModel.rescale ?? DEFAULT_RESCALE;
+  const changeRescale = (patch: Partial<ModelRescale>) => {
+    if (gen) return;
+    setModelRescale(selectedModel.id, patch);
+  };
+  const resetRescale = () => {
+    if (gen) return;
+    resetModelRescale(selectedModel.id);
+  };
 
   return (
     <div className="workspace">
@@ -510,6 +551,8 @@ export default function Workspace() {
           imageLoading={imageLoading}
           onImageFile={handleImageFile}
           onClearImage={() => setImageInput(null)}
+          imageOptions={imageOptions}
+          onImageOptionsChange={handleImageOptionsChange}
           rigType={rigType}
           onRigTypeChange={setRigType}
           generating={Boolean(gen)}
@@ -533,6 +576,7 @@ export default function Workspace() {
               shading={shading}
               autoRotate={autoRotate}
               showGrid={showGrid}
+              showZone={showZone}
               animate={animate}
               clip={clip}
               interactive
@@ -648,6 +692,64 @@ export default function Workspace() {
             </button>
           </div>
 
+          {scaleOpen && (
+            <div className="ws-scale-panel" role="dialog" aria-label="Print size and rescale">
+              <div className="ws-scale-panel__head">
+                <strong>Print size</strong>
+                <span>{activeRescale.sizeMm} mm longest side</span>
+              </div>
+              <label className="ws-scale-row">
+                <span>Size</span>
+                <input
+                  type="range"
+                  min={20}
+                  max={300}
+                  step={5}
+                  value={activeRescale.sizeMm}
+                  disabled={Boolean(gen)}
+                  onChange={(event) => changeRescale({ sizeMm: Number(event.target.value) })}
+                  aria-label="Longest side in millimeters"
+                />
+                <input
+                  type="number"
+                  min={10}
+                  max={400}
+                  step={1}
+                  value={activeRescale.sizeMm}
+                  disabled={Boolean(gen)}
+                  onChange={(event) => {
+                    const value = Number(event.target.value);
+                    if (Number.isFinite(value)) changeRescale({ sizeMm: Math.min(400, Math.max(10, Math.round(value))) });
+                  }}
+                  aria-label="Longest side value in millimeters"
+                />
+              </label>
+              {(['x', 'y', 'z'] as const).map((axis) => (
+                <label key={axis} className="ws-scale-row">
+                  <span>{axis.toUpperCase()}</span>
+                  <input
+                    type="range"
+                    min={0.5}
+                    max={2}
+                    step={0.05}
+                    value={activeRescale[axis]}
+                    disabled={Boolean(gen)}
+                    onChange={(event) => {
+                      const value = Number(event.target.value);
+                      changeRescale(axis === 'x' ? { x: value } : axis === 'y' ? { y: value } : { z: value });
+                    }}
+                    aria-label={`${axis.toUpperCase()} stretch`}
+                  />
+                  <em>{activeRescale[axis].toFixed(2)}×</em>
+                </label>
+              ))}
+              <div className="ws-scale-panel__foot">
+                <small>X = width, Y = height, Z = depth. Longest side sets the CAD size.</small>
+                <button type="button" onClick={resetRescale}>Reset</button>
+              </div>
+            </div>
+          )}
+
           <div className="ws-stage__bottom">
             <span className="ws-stage__hint"><Orbit size={14} /> Drag to orbit · Scroll to zoom</span>
             <div className="ws-stage__controls">
@@ -668,6 +770,24 @@ export default function Workspace() {
                 title="Toggle floor grid"
               >
                 <Grid3X3 size={13} /> Grid
+              </button>
+              <button
+                type="button"
+                className={showZone ? 'is-active' : ''}
+                onClick={() => setShowZone((value) => !value)}
+                aria-pressed={showZone}
+                title="Toggle 100 mm print zone"
+              >
+                <Box size={13} /> Zone
+              </button>
+              <button
+                type="button"
+                className={scaleOpen ? 'is-active' : ''}
+                onClick={() => setScaleOpen((value) => !value)}
+                aria-pressed={scaleOpen}
+                title="Print size and rescale"
+              >
+                <Ruler size={13} /> {activeRescale.sizeMm} mm
               </button>
               <button
                 type="button"
