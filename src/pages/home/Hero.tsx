@@ -68,7 +68,7 @@ export function Hero() {
           <h1>{active.title}</h1>
           <p className="hero__sub">
             {active.line1}
-            <br />
+            <br />{' '}
             {active.line2}
           </p>
           <div className="hero__actions">

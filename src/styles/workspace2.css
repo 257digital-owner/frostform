@@ -8,13 +8,13 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  background: #0c0f0e;
+  background: #060907;
 }
 
 .ws-stage:fullscreen {
   width: 100vw;
   height: 100vh;
-  background: #0c0f0e;
+  background: #060907;
 }
 
 .ws-stage__bg {
@@ -22,7 +22,7 @@
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  background: radial-gradient(ellipse 64% 60% at 50% 44%, #2c3431 0%, #1a201e 42%, #0f1312 78%, #0c0f0e 100%);
+  background: radial-gradient(ellipse 62% 58% at 50% 42%, #2a3a34 0%, #151f1b 42%, #0a0f0d 78%, #060907 100%);
 }
 
 .ws-stage__beam {
@@ -32,7 +32,7 @@
   width: 72%;
   height: 64%;
   transform: translate(-50%, -50%);
-  background: radial-gradient(ellipse, rgba(118, 224, 200, 0.15), transparent 68%);
+  background: radial-gradient(ellipse, rgba(95, 242, 214, 0.16) 0%, rgba(140, 118, 255, 0.07) 48%, transparent 70%);
   filter: blur(16px);
 }
 
@@ -95,7 +95,7 @@
   font-size: clamp(1.35rem, 2.1vw, 1.75rem);
   font-weight: 600;
   line-height: 1.08;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.03em;
   color: #f5f7f3;
   text-shadow: 0 2px 16px rgba(0, 0, 0, 0.4);
 }
@@ -128,11 +128,11 @@
   display: flex;
   gap: 2px;
   padding: 3px;
-  border-radius: 11px;
-  background: rgba(12, 15, 14, 0.7);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1), 0 10px 26px rgba(0, 0, 0, 0.3);
-  -webkit-backdrop-filter: blur(14px);
-  backdrop-filter: blur(14px);
+  border-radius: 12px;
+  background: rgba(6, 10, 8, 0.72);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), inset 0 0 0 1px rgba(255, 255, 255, 0.09), 0 10px 26px rgba(0, 0, 0, 0.32);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  backdrop-filter: blur(16px) saturate(140%);
   transform: translateX(-50%);
 }
 
@@ -177,11 +177,11 @@
   place-items: center;
   width: 34px;
   height: 34px;
-  border-radius: 10px;
-  background: rgba(12, 15, 14, 0.68);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1), 0 8px 20px rgba(0, 0, 0, 0.25);
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
+  border-radius: 12px;
+  background: rgba(6, 10, 8, 0.72);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), inset 0 0 0 1px rgba(255, 255, 255, 0.09), 0 10px 26px rgba(0, 0, 0, 0.32);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  backdrop-filter: blur(16px) saturate(140%);
   color: rgba(255, 255, 255, 0.74);
   transition: background 0.2s ease, color 0.2s ease, transform 0.2s ease;
 }
@@ -228,11 +228,11 @@
   gap: 2px;
   margin: 0 auto;
   padding: 3px;
-  border-radius: 11px;
-  background: rgba(12, 15, 14, 0.7);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1), 0 8px 22px rgba(0, 0, 0, 0.28);
-  -webkit-backdrop-filter: blur(14px);
-  backdrop-filter: blur(14px);
+  border-radius: 12px;
+  background: rgba(6, 10, 8, 0.72);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), inset 0 0 0 1px rgba(255, 255, 255, 0.09), 0 10px 26px rgba(0, 0, 0, 0.32);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  backdrop-filter: blur(16px) saturate(140%);
 }
 
 .ws-stage__controls button {
@@ -288,7 +288,7 @@
   display: grid;
   gap: 9px;
   padding: 12px 13px;
-  border-radius: 14px;
+  border-radius: 16px;
   background: rgba(12, 15, 14, 0.9);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1), 0 14px 34px rgba(0, 0, 0, 0.4);
   -webkit-backdrop-filter: blur(16px);
@@ -464,11 +464,11 @@
   gap: 12px;
   width: min(560px, calc(100% - 28px));
   padding: 10px 14px 10px 11px;
-  border-radius: 16px;
-  background: rgba(13, 17, 15, 0.84);
-  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.42), inset 0 0 0 1px rgba(255, 255, 255, 0.1);
-  -webkit-backdrop-filter: blur(16px);
-  backdrop-filter: blur(16px);
+  border-radius: 18px;
+  background: rgba(7, 11, 9, 0.86);
+  box-shadow: 0 22px 52px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.08), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  backdrop-filter: blur(18px) saturate(140%);
   animation: fadeUp 0.3s ease both;
 }
 
@@ -581,9 +581,10 @@
   flex: none;
   width: 294px;
   min-height: 0;
-  background: #0f1210;
+  background: #090d0b;
   border-left: 1px solid rgba(255, 255, 255, 0.07);
   z-index: 15;
+  border-left-color: rgba(255, 255, 255, 0.06);
 }
 
 .ws-history__head {
@@ -642,14 +643,14 @@
   padding: 2px 8px 10px;
   overflow-y: auto;
   scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+  scrollbar-color: rgba(255, 255, 255, 0.18) #090d0b;
 }
 
 .ws-history-item {
   display: flex;
   align-items: center;
   flex: none;
-  border-radius: 11px;
+  border-radius: 14px;
   transition: background 0.2s ease, box-shadow 0.2s ease;
 }
 
@@ -768,7 +769,8 @@
   border-top: 1px solid rgba(255, 255, 255, 0.07);
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.025), transparent);
   scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+  scrollbar-color: rgba(255, 255, 255, 0.18) #090d0b;
+  border-radius: 16px;
 }
 
 .ws-detail-head {
@@ -891,6 +893,7 @@
   flex-wrap: wrap;
   gap: 5px;
   margin-top: 10px;
+  border-radius: 16px;
 }
 
 .ws-detail-maps span {
@@ -919,7 +922,7 @@
   width: 100%;
   height: 40px;
   margin-top: 12px;
-  border-radius: 11px;
+  border-radius: 14px;
   background: linear-gradient(135deg, #c9ff66, #a1ef47);
   color: #101710;
   font-family: var(--font-display);
@@ -1255,6 +1258,23 @@
 
   .gen-hud__top span {
     display: none;
+  }
+
+  .ws-stage__controls {
+    max-width: 100%;
+    gap: 1px;
+    padding: 2px;
+  }
+
+  .ws-stage__controls button {
+    gap: 4px;
+    padding: 0 5px;
+    font-size: 9.5px;
+  }
+
+  .ws-stage__controls button svg {
+    width: 12px;
+    height: 12px;
   }
 }
 

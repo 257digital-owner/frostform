@@ -11,7 +11,6 @@ import './styles/workspace2.css';
 import './styles/sprites.css';
 import './styles/pages.css';
 import './styles/agents.css';
-import './styles/upgrade.css';
 
 const basename = import.meta.env.BASE_URL.replace(/\/+$/, '') || '/';
 

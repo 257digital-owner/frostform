@@ -4,8 +4,8 @@
 .discover-page {
   min-height: 100vh;
   padding-top: var(--header-h);
-  background: #0c0f0e;
-  color: #f3f5f1;
+  background: #070a08;
+  color: #eef3ee;
 }
 
 .discover-hero {
@@ -13,10 +13,9 @@
   isolation: isolate;
   overflow: hidden;
   padding: 82px 0 50px;
-  background:
-    radial-gradient(ellipse 66% 76% at 72% 0%, rgba(56, 202, 186, 0.22), transparent 68%),
-    radial-gradient(ellipse 46% 60% at 8% 12%, rgba(184, 255, 92, 0.11), transparent 70%),
-    #0c0f0e;
+  background: radial-gradient(ellipse 62% 76% at 72% 0%, rgba(80, 222, 202, 0.16), transparent 66%),
+    radial-gradient(ellipse 46% 60% at 8% 12%, rgba(198, 255, 77, 0.1), transparent 70%),
+    linear-gradient(180deg, #0a0f0c 0%, #070a08 100%);
 }
 
 .discover-hero__glow {
@@ -64,11 +63,12 @@
   font-size: clamp(2.9rem, 5.8vw, 4.9rem);
   font-weight: 600;
   line-height: 0.95;
-  letter-spacing: -0.04em;
-  background: linear-gradient(180deg, #ffffff 32%, #ccf0a0 118%);
+  letter-spacing: -0.048em;
+  background: linear-gradient(180deg, #ffffff 28%, #c9f39b 122%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
+  text-wrap: balance;
 }
 
 .discover-hero p {
@@ -76,7 +76,7 @@
   margin-top: 18px;
   font-size: clamp(14.5px, 1.45vw, 17px);
   line-height: 1.65;
-  color: rgba(243, 245, 241, 0.68);
+  color: rgba(238, 244, 238, 0.66);
 }
 
 .discover-search {
@@ -84,18 +84,18 @@
   align-items: center;
   gap: 10px;
   width: min(620px, 100%);
-  height: 56px;
+  height: 58px;
   margin-top: 30px;
   padding: 0 10px 0 18px;
-  border-radius: 999px;
-  background: #fff;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.97);
   color: #17201a;
-  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.36), 0 0 0 1px rgba(255, 255, 255, 0.14);
+  box-shadow: 0 26px 64px rgba(0, 0, 0, 0.48), 0 0 0 1px rgba(198, 255, 77, 0.22);
   transition: box-shadow 0.2s ease;
 }
 
 .discover-search:focus-within {
-  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.36), 0 0 0 3px rgba(184, 255, 92, 0.42);
+  box-shadow: 0 26px 64px rgba(0, 0, 0, 0.48), 0 0 0 4px rgba(198, 255, 77, 0.32);
 }
 
 .discover-search > svg {
@@ -123,7 +123,7 @@
   flex: none;
   width: 32px;
   height: 32px;
-  border-radius: 50%;
+  border-radius: 12px;
   background: #eef1ec;
   color: #4d5851;
   transition: background 0.2s ease, color 0.2s ease;
@@ -153,8 +153,8 @@
 }
 
 .discover-gallery {
-  padding: 34px 0 78px;
-  background: linear-gradient(180deg, #0c0f0e, #0b0e0c);
+  padding: 36px 0 84px;
+  background: linear-gradient(180deg, #070a08 0%, #060907 100%);
 }
 
 .discover-toolbar {
@@ -173,11 +173,11 @@
 }
 
 .discover-filters button {
-  height: 36px;
-  padding: 0 15px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.05);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  height: 38px;
+  padding: 0 16px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
   font-size: 12.5px;
   font-weight: 500;
   color: rgba(255, 255, 255, 0.62);
@@ -191,9 +191,9 @@
 }
 
 .discover-filters button.is-active {
-  background: var(--lime);
-  box-shadow: 0 8px 20px rgba(150, 235, 70, 0.18);
-  color: #101710;
+  background: linear-gradient(135deg, #dcff86 0%, #b9f94a 50%, #93e63e 100%);
+  box-shadow: 0 10px 24px rgba(158, 238, 66, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.55);
+  color: #0a1307;
   font-weight: 600;
 }
 
@@ -212,19 +212,19 @@
 .discover-sort {
   display: flex;
   gap: 2px;
-  padding: 3px;
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.04);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+  padding: 4px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.035);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
 }
 
 .discover-sort button {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 28px;
+  height: 30px;
   padding: 0 10px;
-  border-radius: 8px;
+  border-radius: 9px;
   font-size: 11.5px;
   font-weight: 500;
   color: rgba(255, 255, 255, 0.55);
@@ -237,8 +237,9 @@
 }
 
 .discover-sort button.is-active {
-  background: rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.09);
   color: #fff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
 }
 
 .discover-sort button.is-active svg {
@@ -256,10 +257,10 @@
   isolation: isolate;
   display: flex;
   min-height: 310px;
-  border-radius: 22px;
+  border-radius: 20px;
   overflow: hidden;
-  background: #121615;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  background: #0c110e;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
   transition: transform 0.3s ease, box-shadow 0.3s ease;
 }
 
@@ -271,13 +272,13 @@
   bottom: 0;
   z-index: 2;
   height: 48%;
-  background: linear-gradient(0deg, rgba(8, 8, 13, 0.9), transparent);
+  background: linear-gradient(0deg, rgba(5, 8, 7, 0.94), rgba(5, 8, 7, 0.35) 55%, transparent);
   pointer-events: none;
 }
 
 .gallery-card:hover {
   transform: translateY(-5px);
-  box-shadow: inset 0 0 0 1px rgba(184, 255, 92, 0.36), 0 26px 50px rgba(0, 0, 0, 0.36);
+  box-shadow: inset 0 0 0 1px rgba(198, 255, 77, 0.44), 0 30px 60px rgba(0, 0, 0, 0.48), 0 0 44px rgba(198, 255, 77, 0.08);
 }
 
 .gallery-card__main {
@@ -323,6 +324,7 @@
   font-weight: 600;
   line-height: 1.2;
   color: #fff;
+  letter-spacing: -0.015em;
 }
 
 .gallery-card__meta span {
@@ -339,9 +341,9 @@
   overflow: hidden;
   text-overflow: ellipsis;
   padding: 5px 9px;
-  border-radius: 999px;
-  background: rgba(10, 10, 15, 0.5);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  background: rgba(6, 10, 8, 0.56);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), inset 0 0 0 1px rgba(255, 255, 255, 0.12);
   -webkit-backdrop-filter: blur(10px);
   backdrop-filter: blur(10px);
   font-size: 10.5px;
@@ -361,9 +363,9 @@
   gap: 5px;
   height: 28px;
   padding: 0 9px;
-  border-radius: 999px;
-  background: rgba(10, 10, 15, 0.5);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  background: rgba(6, 10, 8, 0.56);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), inset 0 0 0 1px rgba(255, 255, 255, 0.12);
   -webkit-backdrop-filter: blur(10px);
   backdrop-filter: blur(10px);
   font-size: 10.5px;
@@ -404,9 +406,9 @@
   align-items: center;
   gap: 10px;
   padding: 70px 20px;
-  border-radius: 26px;
+  border-radius: 24px;
   background: rgba(255, 255, 255, 0.03);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), inset 0 0 0 1px rgba(255, 255, 255, 0.07);
   text-align: center;
 }
 
@@ -445,11 +447,10 @@
   flex-wrap: wrap;
   margin-top: 52px;
   padding: 34px 38px;
-  border-radius: 28px;
-  background:
-    radial-gradient(ellipse 55% 130% at 88% 50%, rgba(184, 255, 92, 0.2), transparent 70%),
-    linear-gradient(135deg, #16291d, #0f1a14);
-  box-shadow: inset 0 0 0 1px rgba(184, 255, 92, 0.16);
+  border-radius: 26px;
+  background: radial-gradient(ellipse 58% 140% at 88% 50%, rgba(198, 255, 77, 0.2), transparent 70%),
+    linear-gradient(135deg, #11231a 0%, #09140e 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), inset 0 0 0 1px rgba(198, 255, 77, 0.18), 0 30px 70px rgba(0, 0, 0, 0.34);
 }
 
 .discover-cta h2 {
@@ -458,7 +459,7 @@
   font-size: clamp(1.8rem, 3vw, 2.5rem);
   font-weight: 600;
   line-height: 1.05;
-  letter-spacing: -0.025em;
+  letter-spacing: -0.032em;
   color: #fff;
 }
 
@@ -490,11 +491,11 @@
   grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
   width: min(980px, 100%);
   max-height: calc(100vh - 32px);
-  border-radius: 28px;
+  border-radius: 26px;
   overflow: hidden;
-  background: #121613;
+  background: #0c120f;
   color: #f3f5f1;
-  box-shadow: 0 44px 120px rgba(0, 0, 0, 0.62), inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  box-shadow: 0 46px 130px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.1), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
   animation: modalIn 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
