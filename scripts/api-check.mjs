@@ -5,7 +5,7 @@
 // Set API_CHECK_URL and API_CHECK_KEY to run the same checks against an
 // already running server (for example the Docker image in CI).
 import { spawn } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
@@ -65,6 +65,27 @@ async function waitForHealth() {
 }
 
 const req = (urlPath, init = {}) => fetch(base + urlPath, init);
+
+// Same token format as the server: HMAC-SHA256(API key, id/name/expires/recipe).
+function signFileToken(signingKey, id, encodedName, expiresAt, recipe) {
+  const signature = createHmac('sha256', signingKey)
+    .update(`${id}/${encodedName}/${expiresAt}/${recipe}`)
+    .digest('base64url')
+    .slice(0, 32);
+  return `${expiresAt}.${signature}`;
+}
+
+/** Point a signed link at a new file id (not in server memory) with a fresh valid signature. */
+function restartLink(urlString) {
+  const u = new URL(urlString);
+  const recipe = u.searchParams.get('r') ?? '';
+  const expiresAt = (u.searchParams.get('t') ?? '').split('.')[0];
+  const encodedName = u.pathname.split('/').pop();
+  const id = randomBytes(12).toString('hex');
+  const token = signFileToken(key, id, encodedName, expiresAt, recipe);
+  const path = `/api/files/${id}/${encodedName}?r=${encodeURIComponent(recipe)}&t=${encodeURIComponent(token)}`;
+  return { path, recipe, id, encodedName, expiresAt, token, u };
+}
 const post = (urlPath, body, headers = {}) =>
   req(urlPath, { method: 'POST', headers: { ...jsonHdr, ...headers }, body: JSON.stringify(body) });
 
@@ -343,7 +364,11 @@ try {
     const mcpGen = await mcp('tools/call', { name: 'frostform_generate_model', arguments: { ...opts, format: 'stl' } });
     const mcpGenText = mcpGen.data?.result?.content?.[0]?.text ?? '';
     const signedUrl = mcpGenText.match(/https?:\/\/\S+\/api\/files\/\S+/)?.[0];
-    check('MCP image generate returns a signed download link', Boolean(signedUrl) && signedUrl.includes('?t='), signedUrl ? signedUrl.replace(/t=[^&]+/, 't=<token>') : 'none');
+    check(
+      'MCP image generate returns a signed download link with a recipe',
+      Boolean(signedUrl) && signedUrl.includes('t=') && signedUrl.includes('r='),
+      signedUrl ? signedUrl.replace(/r=[^&]+/, 'r=<recipe>').replace(/t=[^&]+/, 't=<token>') : 'none',
+    );
 
     // ---- MCP: signed download link without a key ----
     if (signedUrl) {
@@ -360,12 +385,53 @@ try {
       check('changed token returns 401', (await req(tampered.pathname + tampered.search)).status === 401);
       check('file path without token and without key returns 401', (await req(u.pathname)).status === 401);
       check('file path with the key header returns 200', (await req(u.pathname, { headers: auth })).status === 200);
+
+      // Simulate a restarted instance: the file id is not in memory, so the server must rebuild from the recipe.
+      const restarted = restartLink(signedUrl);
+      const rebuiltRes = await req(restarted.path);
+      const rebuiltStl = Buffer.from(await rebuiltRes.arrayBuffer());
+      check(
+        'signed link rebuilds the STL after a restart (unknown file id)',
+        rebuiltRes.status === 200 && rebuiltStl.length === stlBuf.length && Buffer.compare(rebuiltStl, stlBuf) === 0,
+        `${rebuiltRes.status} ${rebuiltStl.length} vs ${stlBuf.length}`,
+      );
+      check('image STL recipe fits a short URL', restarted.recipe.length > 0 && restarted.recipe.length < 3000, `${restarted.recipe.length} chars`);
+
+      const alteredRecipe = `${restarted.recipe.slice(0, -2)}${restarted.recipe.endsWith('AA') ? 'BB' : 'AA'}`;
+      const alteredRes = await req(`${u.pathname}?r=${encodeURIComponent(alteredRecipe)}&t=${encodeURIComponent(token)}`);
+      check('changed recipe returns 401', alteredRes.status === 401, String(alteredRes.status));
+    }
+
+    const mcpGlb = await mcp('tools/call', { name: 'frostform_generate_model', arguments: { ...opts, format: 'glb' } });
+    const glbUrl = (mcpGlb.data?.result?.content?.[0]?.text ?? '').match(/https?:\/\/\S+\/api\/files\/\S+/)?.[0];
+    if (glbUrl) {
+      const glbRestarted = restartLink(glbUrl);
+      const glbRes = await req(glbRestarted.path);
+      const glbBuf = Buffer.from(await glbRes.arrayBuffer());
+      check(
+        'signed link rebuilds the GLB after a restart (unknown file id)',
+        glbRes.status === 200 && glbBuf.subarray(0, 4).toString('latin1') === 'glTF',
+        `${glbRes.status} ${glbBuf.length} bytes`,
+      );
+      check('image GLB recipe fits a short URL', glbRestarted.recipe.length > 0 && glbRestarted.recipe.length < 7000, `${glbRestarted.recipe.length} chars`);
+    } else {
+      check('signed link rebuilds the GLB after a restart (unknown file id)', false, 'no URL');
     }
 
     const textGen = await mcp('tools/call', { name: 'frostform_generate_model', arguments: { prompt: 'a golden retriever' } });
     const textUrl = (textGen.data?.result?.content?.[0]?.text ?? '').match(/https?:\/\/\S+\/api\/files\/\S+/)?.[0];
     const textNoAuth = textUrl ? await req(new URL(textUrl).pathname + new URL(textUrl).search) : null;
     check('MCP text generate signed link works without a key', Boolean(textNoAuth) && textNoAuth.status === 200, `status ${textNoAuth?.status}`);
+    if (textUrl) {
+      const textRestart = restartLink(textUrl);
+      const textRebuilt = await req(textRestart.path);
+      const textBuf = Buffer.from(await textRebuilt.arrayBuffer());
+      check(
+        'text signed link rebuilds after a restart (unknown file id)',
+        textRebuilt.status === 200 && textBuf.subarray(0, 4).toString('latin1') === 'glTF',
+        `${textRebuilt.status} ${textBuf.length} bytes`,
+      );
+    }
 
     const badMcp = await mcp('tools/call', { name: 'frostform_preview_model', arguments: { image: 'not-an-image' } });
     check('MCP bad image returns a tool error', badMcp.data?.result?.isError === true, badMcp.data?.result?.content?.[0]?.text ?? '');

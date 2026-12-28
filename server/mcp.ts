@@ -12,7 +12,7 @@ import {
 
 export interface McpFileStore {
   /** Save bytes somewhere the caller can download, and return the public URL. */
-  save(filename: string, mimeType: string, bytes: Uint8Array): Promise<string>;
+  save(filename: string, mimeType: string, bytes: Uint8Array, recipe?: string): Promise<string>;
 }
 
 export interface McpContext {
@@ -122,7 +122,7 @@ export function createFrostformMcpServer(ctx: McpContext): McpServer {
         + 'asks for a 3D model, prop, character, creature, vehicle, building, food or printable object, or wants a 3D relief '
         + 'from a photo or logo. Formats: glb (default; Godot, Blender, Unity, Unreal, three.js), stl, obj and 3mf (3D printing '
         + 'and CAD; millimeters, Z-up, base at 0, longest side 100 mm unless size_mm is set). '
-        + 'In local stdio mode the file is saved to disk. In remote HTTP mode a download link is returned (valid for 1 hour).',
+        + 'In local stdio mode the file is saved to disk. In remote HTTP mode a download link is returned (valid for 1 hour; the file is rebuilt from the signed recipe in the link if the server restarts).',
       inputSchema: {
         prompt: z.string().min(1).max(1200).optional()
           .describe("Text description of the model, for example 'a golden retriever', 'a birthday cake with candles' or 'a red dragon with golden horns'. Optional when image is sent."),
@@ -144,7 +144,7 @@ export function createFrostformMcpServer(ctx: McpContext): McpServer {
     async (args) => {
       try {
         const format: OutputFormat = args.format ?? 'glb';
-        const artifact = await generateArtifact(args, format);
+        const artifact = await generateArtifact(args, format, { recipe: ctx.mode === 'http' && Boolean(ctx.store) });
         const size = formatBytes(artifact.bytes.byteLength);
         const content: CallToolResult['content'] = [];
         let locationLine: string;
@@ -153,8 +153,8 @@ export function createFrostformMcpServer(ctx: McpContext): McpServer {
           : `Tip: ${FORMAT_INFO[format].use}`;
 
         if (ctx.mode === 'http' && ctx.store) {
-          const url = await ctx.store.save(artifact.filename, artifact.mimeType, artifact.bytes);
-          locationLine = `Download URL (valid for 1 hour, works without an API key): ${url}`;
+          const url = await ctx.store.save(artifact.filename, artifact.mimeType, artifact.bytes, artifact.recipe);
+          locationLine = `Download URL (valid for 1 hour, works without an API key, rebuilds after a restart): ${url}`;
           content.push({
             type: 'resource_link',
             uri: url,

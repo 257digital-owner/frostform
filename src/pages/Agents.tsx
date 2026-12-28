@@ -108,7 +108,7 @@ const SAMPLE_RESPONSE = `{
 const TOOLS = [
   {
     name: 'frostform_generate_model',
-    note: 'Builds a model from a prompt or a reference image and saves it as GLB, STL, OBJ or 3MF. Image input takes a base64 data URL and builds a relief; use relief_style, relief_depth, remove_background, size_mm and stretch to tune it. Local mode writes the file to disk. Remote mode returns a signed download link that works for 1 hour without a key.',
+    note: 'Builds a model from a prompt or a reference image and saves it as GLB, STL, OBJ or 3MF. Image input takes a base64 data URL and builds a relief; use relief_style, relief_depth, remove_background, size_mm and stretch to tune it. Local mode writes the file to disk. Remote mode returns a signed download link that works for 1 hour without a key, and the file is rebuilt from the signed recipe in the link if the server restarts.',
   },
   {
     name: 'frostform_preview_model',
@@ -302,6 +302,7 @@ export default function Agents() {
                       If the server has <code className="agents-inline">FROSTFORM_API_KEY</code> set, add the header{' '}
                       <code className="agents-inline">"Authorization": "Bearer YOUR_KEY"</code> in the same server entry.
                       The agent gets a signed download link for each model. The link works without a key and stays valid for 1 hour.
+                      It carries the build recipe, so if the server restarts or sleeps, it rebuilds the file on download.
                     </span>
                   </li>
                 </ol>

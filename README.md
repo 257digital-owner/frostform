@@ -143,9 +143,14 @@ curl -s -X POST http://localhost:8787/api/generate \
   -o logo-relief.stl
 ```
 
-MCP download links (`/api/files/...`) are signed. When `FROSTFORM_API_KEY` is
-set, the link works without the header until it expires after 1 hour. Without a
-valid token, the file link needs the key like any other `/api/*` path.
+MCP download links (`/api/files/...`) are signed and carry the build recipe for
+the file in the link (`r=...`). When `FROSTFORM_API_KEY` is set, the link works
+without the header until it expires after 1 hour. If the server restarts, sleeps
+or drops the file from memory, it rebuilds the file from the signed recipe on
+download, so the link keeps working. Image links store the analyzed pixel grid:
+the depth grid is lossless (STL, OBJ and 3MF match the original bytes), and GLB
+links also store a compact color palette. Without a valid token, the file link
+needs the key like any other `/api/*` path.
 
 ### MCP server
 
@@ -155,7 +160,8 @@ Tools exposed by both the stdio and HTTP servers:
   and save it as GLB, STL, OBJ or 3MF. Image input takes a data URL or base64
   string and supports `relief_style`, `relief_depth`, `remove_background`,
   `size_mm` and `stretch`. Local stdio mode writes the file to disk; remote HTTP
-  mode returns a signed download link that works for 1 hour without a key.
+  mode returns a signed download link that works without a key for 1 hour and
+  rebuilds the file from its signed recipe after a restart or sleep.
 - `frostform_preview_model`: return the title, family, style, colors and
   triangle count for a prompt or an image without making a file.
 - `frostform_list_families`: list model types, example prompts, styles, engines
@@ -228,10 +234,11 @@ remove the `headers` block and replace the URL with your own server.
 | `NODE_VERSION` | `26` (Render Blueprint) | Node.js version that Render installs. `render.yaml` sets `26`; for an existing service set it in the Render dashboard and redeploy. |
 
 Server code lives in `server/`: `engine.ts` (Node wrapper around `src/three`),
-`image.ts` (headless image decoding with Sharp), `mcp.ts` (tool definitions),
-`mcp-stdio.ts` (local stdio entry), `mcp-stdio.mjs` (launcher for MCP client
-configs) and `http.ts` (REST API plus remote MCP). Browser and server share the
-image grid rules in `src/three/imageGrid.ts`.
+`image.ts` (headless image decoding with Sharp), `recipe.ts` (compact build
+recipes for download links), `mcp.ts` (tool definitions), `mcp-stdio.ts` (local
+stdio entry), `mcp-stdio.mjs` (launcher for MCP client configs) and `http.ts`
+(REST API plus remote MCP). Browser and server share the image grid rules in
+`src/three/imageGrid.ts`.
 
 ## Deployment
 

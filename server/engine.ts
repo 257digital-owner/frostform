@@ -2,6 +2,7 @@ import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
 import { ENGINE_OPTIONS, FAMILY_LABEL, PROMPT_SUGGESTIONS, STYLE_OPTIONS } from '../src/data';
 import type { ModelDetail, ModelRescale, ModelSpec, ModelStats, ModelStyle, ReliefStyle, ShapeFamily } from '../src/types';
 import { analyzeImage, parseImageInput, type ParsedImage } from './image';
+import { decodeRecipe, encodeRecipe, type RecipeMeta } from './recipe';
 import { buildModel, computeStats, disposeModel, generateModelSpec } from '../src/three/procedural';
 import { build3MF, buildBinarySTL, buildOBJ, collectCadTriangles } from '../src/three/exportCad';
 import { slugify } from '../src/three/exportGlb';
@@ -39,6 +40,8 @@ if (typeof globalScope.FileReader === 'undefined') {
 }
 
 export const API_VERSION = '1.0.0';
+/** How long a generated file and its signed download link stay valid. */
+export const FILE_TTL_MS = 60 * 60 * 1000;
 export const DEFAULT_SITE_URL = 'https://257digital-owner.github.io/frostform';
 
 export const OUTPUT_FORMATS = ['glb', 'stl', 'obj', '3mf'] as const;
@@ -163,6 +166,8 @@ export interface ModelArtifact {
   filename: string;
   mimeType: string;
   bytes: Uint8Array;
+  /** Signed build recipe for MCP download links, so the file can be rebuilt after a restart. */
+  recipe?: string;
 }
 
 export function siteUrl(): string {
@@ -408,13 +413,8 @@ export async function previewModel(input: GenerateInput): Promise<ModelSummary> 
   }
 }
 
-/** Build the model and encode it in the requested file format. */
-export async function generateArtifact(input: GenerateInput, format: OutputFormat): Promise<ModelArtifact> {
-  if (!OUTPUT_FORMATS.includes(format)) {
-    throw new ApiError(400, `format "${String(format)}" is not supported. Use one of: ${OUTPUT_FORMATS.join(', ')}.`);
-  }
-  const opts = normalizeGenerateOptions(input);
-  const spec = await prepareSpec(opts);
+/** Build a prepared spec and encode it in the requested file format. */
+async function buildArtifact(opts: NormalizedOptions, spec: ModelSpec, format: OutputFormat): Promise<ModelArtifact> {
   const root = buildModel(spec);
   root.updateMatrixWorld(true);
   try {
@@ -449,6 +449,86 @@ export async function generateArtifact(input: GenerateInput, format: OutputForma
   } finally {
     disposeModel(root);
   }
+}
+
+/** Build the model and encode it in the requested file format. */
+export async function generateArtifact(
+  input: GenerateInput,
+  format: OutputFormat,
+  options: { recipe?: boolean } = {},
+): Promise<ModelArtifact> {
+  if (!OUTPUT_FORMATS.includes(format)) {
+    throw new ApiError(400, `format "${String(format)}" is not supported. Use one of: ${OUTPUT_FORMATS.join(', ')}.`);
+  }
+  const opts = normalizeGenerateOptions(input);
+  const spec = await prepareSpec(opts);
+  const artifact = await buildArtifact(opts, spec, format);
+  if (options.recipe) {
+    const meta: RecipeMeta = {
+      format,
+      prompt: spec.prompt,
+      title: spec.title,
+      style: spec.style,
+      engine: opts.engine,
+      detail: opts.detail,
+      colors: spec.colors,
+      seed: spec.seed,
+      relief: spec.relief,
+      rescale: spec.rescale,
+      expiresAt: Math.floor((Date.now() + FILE_TTL_MS) / 1000),
+    };
+    artifact.recipe = encodeRecipe(meta, spec.imageModel, format === 'glb');
+  }
+  return artifact;
+}
+
+/** Rebuild a file from a signed download-link recipe (used after a restart or cache eviction). */
+export async function generateArtifactFromRecipe(token: string): Promise<ModelArtifact> {
+  let decoded;
+  try {
+    decoded = decodeRecipe(token);
+  } catch (error) {
+    throw new ApiError(400, error instanceof Error ? error.message : 'download link recipe is not valid.');
+  }
+  const { meta, image } = decoded;
+  const format = normalizeFormat(meta.format, 'json');
+  if (format === 'json') throw new ApiError(400, 'download link recipe has no file format.');
+  const input: GenerateInput = {
+    prompt: meta.prompt,
+    style: meta.style,
+    engine: meta.engine,
+    detail: meta.detail,
+    title: meta.title,
+    colors: meta.colors,
+    seed: meta.seed,
+    relief_style: meta.relief?.style,
+    relief_depth: meta.relief?.depth,
+    size_mm: meta.rescale?.sizeMm,
+    stretch: meta.rescale ? [meta.rescale.x, meta.rescale.y, meta.rescale.z] : undefined,
+  };
+  let opts: NormalizedOptions;
+  let spec: ModelSpec;
+  try {
+    opts = normalizeGenerateOptions(input);
+    const rescale = rescaleFor(opts);
+    spec = image
+      ? generateModelSpec(opts.prompt, {
+          source: 'image',
+          style: opts.style,
+          detail: opts.detail,
+          family: 'relief',
+          title: opts.title ?? 'Image Relief',
+          colors: opts.colors,
+          seed: opts.seed,
+          imageModel: image,
+          relief: { style: opts.reliefStyle, depth: opts.reliefDepth },
+          rescale,
+        })
+      : generateModelSpec(opts.prompt, { ...specOptions(opts), rescale });
+  } catch (error) {
+    throw new ApiError(400, error instanceof Error ? error.message : 'download link recipe is not valid.');
+  }
+  return buildArtifact(opts, spec, format);
 }
 
 export function listFamilies() {

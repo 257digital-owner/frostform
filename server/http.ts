@@ -5,13 +5,14 @@ import { pathToFileURL } from 'node:url';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { createFrostformMcpServer, type McpFileStore } from './mcp';
 import {
-  API_VERSION, ApiError, OUTPUT_FORMATS, generateArtifact, listEngines, listExamples, listFamilies,
-  listFormats, listStyles, normalizeFormat, normalizeGenerateOptions, previewModel, siteUrl,
+  API_VERSION, ApiError, FILE_TTL_MS, OUTPUT_FORMATS, generateArtifact, generateArtifactFromRecipe, listEngines, listExamples,
+  listFamilies, listFormats, listStyles, normalizeFormat, normalizeGenerateOptions, previewModel, siteUrl,
   type GenerateInput, type NormalizedOptions, type ResponseFormat,
 } from './engine';
 
 const SERVICE = 'frostform-api';
-const FILE_TTL_MS = 60 * 60 * 1000;
+/** Longest recipe query value accepted on download (keeps URLs within the header limit below). */
+const MAX_RECIPE_CHARS = 16000;
 const MAX_STORE_FILES = 64;
 const MAX_STORE_BYTES = 96 * 1024 * 1024;
 
@@ -48,22 +49,25 @@ function isAuthorized(req: IncomingMessage, apiKey: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-/** Signed download token for /api/files links, so MCP download URLs work without the API key. */
-function signedFileToken(apiKey: string, id: string, encodedName: string, expiresAt: number): string {
+/**
+ * Signed download token for /api/files links, so MCP download URLs work without the API key.
+ * The signature covers the build recipe too, so a changed link cannot rebuild a different model.
+ */
+function signedFileToken(apiKey: string, id: string, encodedName: string, expiresAt: number, recipe: string): string {
   const signature = createHmac('sha256', apiKey)
-    .update(`${id}/${encodedName}/${expiresAt}`)
+    .update(`${id}/${encodedName}/${expiresAt}/${recipe}`)
     .digest('base64url')
     .slice(0, 32);
   return `${expiresAt}.${signature}`;
 }
 
-function isSignedFileRequest(apiKey: string, id: string, encodedName: string, token: string | null): boolean {
-  if (!apiKey || !token) return false;
+function isSignedFileRequest(apiKey: string, id: string, encodedName: string, token: string | null, recipe: string): boolean {
+  if (!apiKey || !token || recipe.length > MAX_RECIPE_CHARS) return false;
   const dot = token.indexOf('.');
   if (dot <= 0) return false;
   const expiresAt = Number(token.slice(0, dot));
   if (!Number.isFinite(expiresAt) || expiresAt * 1000 < Date.now()) return false;
-  const expected = signedFileToken(apiKey, id, encodedName, expiresAt);
+  const expected = signedFileToken(apiKey, id, encodedName, expiresAt, recipe);
   const a = Buffer.from(token);
   const b = Buffer.from(expected);
   return a.length === b.length && timingSafeEqual(a, b);
@@ -163,7 +167,8 @@ function openApiDocument(base: string) {
         'Turn text prompts or a reference image into 3D models with the open Frostform procedural engine. Returns model '
         + 'details or GLB, STL, OBJ and 3MF files. Send an image data URL to build a relief model. No AI service is needed. '
         + 'When FROSTFORM_API_KEY is set, send Authorization: Bearer <key> or X-API-Key: <key>; signed /api/files links '
-        + 'work without the header until they expire.',
+        + 'work without the header until they expire. MCP download links also carry the signed build recipe, so the file is '
+        + 'rebuilt from the recipe if the server restarts, sleeps or drops it from memory.',
       license: { name: 'MIT' },
     },
     servers: [{ url: base }],
@@ -234,11 +239,12 @@ function openApiDocument(base: string) {
       '/api/files/{id}/{name}': {
         get: {
           operationId: 'downloadFile',
-          summary: 'Download a file created by an MCP tool call (valid for 1 hour)',
+          summary: 'Download a file created by an MCP tool call (valid for 1 hour, rebuilt from the signed recipe after a restart)',
           parameters: [
             { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
             { name: 'name', in: 'path', required: true, schema: { type: 'string' } },
             { name: 't', in: 'query', schema: { type: 'string' }, description: 'Signed download token. Added automatically to MCP download links so they work without an API key until they expire.' },
+            { name: 'r', in: 'query', schema: { type: 'string' }, description: 'Build recipe for the file, carried by MCP download links. If the file is no longer in memory, the server rebuilds it from this recipe.' },
           ],
           responses: { '200': { description: 'Model file' }, '404': { description: 'File not found or expired' } },
         },
@@ -382,8 +388,9 @@ export function createFrostformHttpServer(): http.Server {
     const base = publicBase(req);
 
     const fileMatch = /^\/api\/files\/([a-f0-9]{24})\/([^/]+)$/.exec(pathname);
+    const recipeParam = url.searchParams.get('r') ?? '';
     const signedDownload = fileMatch
-      ? isSignedFileRequest(apiKey, fileMatch[1], fileMatch[2], url.searchParams.get('t'))
+      ? isSignedFileRequest(apiKey, fileMatch[1], fileMatch[2], url.searchParams.get('t'), recipeParam)
       : false;
     const needsAuth = pathname === '/mcp'
       || (pathname.startsWith('/api') && pathname !== '/api/health' && pathname !== '/api/openapi.json' && !signedDownload);
@@ -489,7 +496,19 @@ export function createFrostformHttpServer(): http.Server {
         return;
       }
       pruneFiles(files);
-      const stored = files.get(fileMatch[1]);
+      let stored = files.get(fileMatch[1]);
+      if (!stored && recipeParam && recipeParam.length <= MAX_RECIPE_CHARS) {
+        // The instance restarted, slept or evicted the file: rebuild it from the signed recipe.
+        const rebuilt = await generateArtifactFromRecipe(recipeParam);
+        stored = {
+          filename: rebuilt.filename,
+          mimeType: rebuilt.mimeType,
+          bytes: rebuilt.bytes,
+          expiresAt: Date.now() + FILE_TTL_MS,
+        };
+        pruneFiles(files);
+        files.set(fileMatch[1], stored);
+      }
       if (!stored) {
         sendJson(res, 404, { error: 'File not found or the download link has expired. Generate the model again.' });
         return;
@@ -522,13 +541,18 @@ export function createFrostformHttpServer(): http.Server {
       }
 
       const store: McpFileStore = {
-        save: async (filename, mimeType, bytes) => {
+        save: async (filename, mimeType, bytes, recipe = '') => {
           const filePath = putFile(files, filename, mimeType, bytes);
           const match = /^\/api\/files\/([a-f0-9]{24})\/([^/]+)$/.exec(filePath);
-          if (!apiKey || !match) return `${base}${filePath}`;
-          const expiresAt = Math.floor((Date.now() + FILE_TTL_MS) / 1000);
-          const token = signedFileToken(apiKey, match[1], match[2], expiresAt);
-          return `${base}${filePath}?t=${encodeURIComponent(token)}`;
+          if (!match) return `${base}${filePath}`;
+          const params = new URLSearchParams();
+          if (recipe) params.set('r', recipe);
+          if (apiKey) {
+            const expiresAt = Math.floor((Date.now() + FILE_TTL_MS) / 1000);
+            params.set('t', signedFileToken(apiKey, match[1], match[2], expiresAt, recipe));
+          }
+          const query = params.toString();
+          return query ? `${base}${filePath}?${query}` : `${base}${filePath}`;
         },
       };
       const mcpServer = createFrostformMcpServer({ mode: 'http', store });
@@ -554,7 +578,7 @@ export function createFrostformHttpServer(): http.Server {
     });
   };
 
-  return http.createServer((req, res) => {
+  return http.createServer({ maxHeaderSize: 32 * 1024 }, (req, res) => {
     const started = Date.now();
     res.on('finish', () => {
       const pathOnly = (req.url || '/').split('?')[0];
