@@ -4,8 +4,11 @@
 // checks, then stops the server. Run with: npm test
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import fs from 'node:fs';
 import net from 'node:net';
+import os from 'node:os';
 import path from 'node:path';
+import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 
@@ -99,6 +102,124 @@ async function mcp(method, params, headers = auth) {
     }
   }
   return { status: res.status, data };
+}
+
+// Local stdio MCP server: preview and generate with an image, save files, check logs.
+async function checkStdio({ opts, stlBuf, gen }) {
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'frostform-api-check-'));
+  const realOutDir = fs.realpathSync(outDir);
+  const env = { ...process.env, FROSTFORM_OUTPUT_DIR: outDir };
+  delete env.FROSTFORM_API_KEY;
+  const child = spawn(process.execPath, ['server/mcp-stdio.mjs'], {
+    cwd: root,
+    env,
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  const noise = [];
+  const stderrLines = [];
+  let stderrRest = '';
+  const pending = new Map();
+  let nextId = 1;
+  const rl = readline.createInterface({ input: child.stdout });
+  rl.on('line', (line) => {
+    if (!line.trim()) return;
+    let msg;
+    try {
+      msg = JSON.parse(line);
+    } catch {
+      noise.push(line);
+      return;
+    }
+    if (msg.id !== undefined && pending.has(msg.id)) {
+      const p = pending.get(msg.id);
+      pending.delete(msg.id);
+      if (msg.error) p.reject(new Error(JSON.stringify(msg.error)));
+      else p.resolve(msg.result);
+    }
+  });
+  child.stderr.on('data', (d) => {
+    const parts = (stderrRest + String(d)).split('\n');
+    stderrRest = parts.pop() ?? '';
+    stderrLines.push(...parts.filter((l) => l.trim()));
+  });
+  const rpc = (method, params) => new Promise((resolve, reject) => {
+    const id = nextId++;
+    const timer = setTimeout(() => {
+      if (pending.has(id)) {
+        pending.delete(id);
+        reject(new Error(`stdio timeout: ${method}`));
+      }
+    }, 30000);
+    pending.set(id, {
+      resolve: (value) => { clearTimeout(timer); resolve(value); },
+      reject: (error) => { clearTimeout(timer); reject(error); },
+    });
+    child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
+  });
+
+  try {
+    await rpc('initialize', {
+      protocolVersion: '2025-03-26',
+      capabilities: {},
+      clientInfo: { name: 'api-check', version: '1.0' },
+    });
+    child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized', params: {} })}\n`);
+
+    const imageKeys = ['image', 'relief_style', 'relief_depth', 'remove_background', 'size_mm', 'stretch'];
+    const list = await rpc('tools/list', {});
+    const tools = list?.tools ?? [];
+    const propsOf = (name) => Object.keys(tools.find((t) => t.name === name)?.inputSchema?.properties ?? {});
+    const genProps = propsOf('frostform_generate_model');
+    const prevProps = propsOf('frostform_preview_model');
+    check(
+      'stdio lists 3 tools with image and relief options',
+      tools.length === 3 && imageKeys.every((k) => genProps.includes(k) && prevProps.includes(k)),
+      tools.map((t) => t.name).join(', '),
+    );
+
+    const preview = await rpc('tools/call', { name: 'frostform_preview_model', arguments: opts });
+    const previewText = preview?.content?.[0]?.text ?? '';
+    check(
+      'stdio preview works with an image',
+      !preview?.isError && Boolean(gen) && previewText.includes(`"${gen.title}"`) && previewText.includes('Image relief') && previewText.includes(gen.stats.triangles.toLocaleString('en-US')),
+      previewText.split('\n')[0],
+    );
+
+    const genStl = await rpc('tools/call', { name: 'frostform_generate_model', arguments: { ...opts, format: 'stl' } });
+    const genStlLink = genStl?.content?.[1] ?? {};
+    const stlPath = genStlLink.uri ? decodeURIComponent(new URL(genStlLink.uri).pathname) : '';
+    const stlSaved = stlPath && fs.existsSync(stlPath) ? fs.readFileSync(stlPath) : Buffer.alloc(0);
+    const savedInOutDir = Boolean(stlPath) && fs.existsSync(stlPath) && fs.realpathSync(path.dirname(stlPath)) === realOutDir;
+    check('stdio generate saves an STL in the output folder', !genStl?.isError && savedInOutDir && stlSaved.length > 84, `${stlPath} (${stlSaved.length} bytes)`);
+    check('stdio STL bytes equal the HTTP STL bytes', stlSaved.length === stlBuf.length && stlSaved.length > 0 && Buffer.compare(stlSaved, stlBuf) === 0, `${stlSaved.length} vs ${stlBuf.length}`);
+
+    const nested = await rpc('tools/call', { name: 'frostform_generate_model', arguments: { ...opts, format: 'stl', output_path: 'nested/dir/custom.stl' } });
+    const nestedLink = nested?.content?.[1] ?? {};
+    const nestedPath = nestedLink.uri ? decodeURIComponent(new URL(nestedLink.uri).pathname) : '';
+    const expectedNested = path.join(realOutDir, 'nested', 'dir', 'custom.stl');
+    const nestedOk = Boolean(nestedPath) && fs.existsSync(nestedPath) && fs.realpathSync(nestedPath) === expectedNested;
+    const nestedSaved = nestedOk ? fs.readFileSync(nestedPath) : Buffer.alloc(0);
+    check('stdio output_path saves nested files', !nested?.isError && nestedOk && nestedSaved.length === stlBuf.length && Buffer.compare(nestedSaved, stlBuf) === 0, nestedPath);
+
+    await new Promise((r) => setTimeout(r, 100));
+    const allStderr = [...stderrLines, stderrRest.trim()].filter(Boolean);
+    check('stdio server writes only JSON-RPC to stdout', noise.length === 0, noise.slice(0, 1).join(' | '));
+    check(
+      'stdio server logs only to stderr',
+      allStderr.length > 0 && allStderr.every((line) => line.startsWith('Frostform MCP server is running on stdio.')),
+      allStderr.join(' | ').slice(0, 140),
+    );
+  } finally {
+    rl.close();
+    child.stdin.end();
+    child.kill('SIGTERM');
+    await new Promise((resolve) => {
+      if (child.exitCode !== null) return resolve();
+      child.once('exit', resolve);
+      setTimeout(() => { child.kill('SIGKILL'); resolve(); }, 3000).unref();
+    });
+    fs.rmSync(outDir, { recursive: true, force: true });
+  }
 }
 
 let failedHard = false;
@@ -237,6 +358,9 @@ try {
 
     const badMcp = await mcp('tools/call', { name: 'frostform_preview_model', arguments: { image: 'not-an-image' } });
     check('MCP bad image returns a tool error', badMcp.data?.result?.isError === true, badMcp.data?.result?.content?.[0]?.text ?? '');
+
+    // ---- Local stdio MCP server ----
+    await checkStdio({ opts, stlBuf, gen });
   }
 } finally {
   server.kill('SIGTERM');

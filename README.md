@@ -296,7 +296,7 @@ Dockerfile             Container image for the API service
 | `npm run api` | Start the REST API and remote MCP server on port 8787 |
 | `npm run mcp` | Start the local MCP server on stdio for agent clients |
 | `npm start` | Same as `npm run api` (used by Render and Docker) |
-| `npm test` | Start a local API on a free port and run REST and MCP checks: image input, relief options, `size_mm`, and signed download links |
+| `npm test` | Start a local API on a free port and run REST and MCP checks: image input, relief options, `size_mm`, signed download links, and the local stdio MCP server |
 
 ## Artwork and assets
 
