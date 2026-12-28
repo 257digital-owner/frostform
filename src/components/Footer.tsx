@@ -14,7 +14,7 @@ export function Footer() {
       <div className="container site-footer__main">
         <div className="site-footer__brand">
           <Link to="/" aria-label="Frostform home">
-            <FrostformLogo variant="dark" festive />
+            <FrostformLogo variant="light" festive />
           </Link>
           <p>An open-source 3D model and sprite studio that runs entirely in your browser.</p>
           <div className="site-footer__open-badge">
