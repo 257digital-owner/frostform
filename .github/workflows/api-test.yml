@@ -26,3 +26,42 @@ jobs:
 
       - name: Run API and MCP checks
         run: npm test
+
+  docker-check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build Docker image
+        run: docker build -t frostform-api:test .
+
+      - name: Start the container with a test key
+        run: |
+          docker run -d --name frostform-api \
+            -p 8787:8787 \
+            -e FROSTFORM_API_KEY=docker-test-key \
+            frostform-api:test
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check the container API, sharp and signed MCP links
+        env:
+          API_CHECK_URL: http://127.0.0.1:8787
+          API_CHECK_KEY: docker-test-key
+        run: npm test
+
+      - name: Show container logs on failure
+        if: failure()
+        run: docker logs frostform-api || true
+
+      - name: Stop the container
+        if: always()
+        run: docker rm -f frostform-api || true
