@@ -12,7 +12,7 @@ animation clips.
 Everything runs on your device. There is no server, no account requirement, no
 API key, and no paid plan.
 
-**Live app:** <https://257digital-owner.github.io/frostform/>
+**Live app:** <https://frostform.onrender.com/>
 
 ## Screenshots
 
