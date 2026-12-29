@@ -31,8 +31,7 @@ API key, and no paid plan.
 - **Image to 3D**: upload a PNG, JPG, WebP or HEIC image. Frostform removes a plain
   background (or keeps the full frame), then builds a solid 3D relief in the image's
   shape and colors. Choose **Sculpted** for a deep dome or **Flat plaque** for a thin
-  keychain-style relief, and set the depth. Print files (STL, 3MF, OBJ) lie flat on
-  the bed.
+  keychain-style relief, and set the depth. Print files (STL, 3MF, OBJ) lie flat on the bed.
 - **Print zone and rescale**: the studio shows a 100 mm print-zone box around the
   model. Set the longest side in millimeters (default 100 mm) and stretch X, Y and Z.
   The preview, the CAD note and every STL, 3MF and OBJ export use the chosen size.
