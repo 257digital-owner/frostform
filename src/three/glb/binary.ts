@@ -13,7 +13,7 @@ const ALIGNMENT = 4;
 const GLB_MAGIC = 0x46546c67; // "glTF"
 const GLB_VERSION = 2;
 const CHUNK_JSON = 0x4e4f534a; // "JSON"
-const CHUNK_BIN = 0x004e4942; // "BIN\0"
+const CHUNK_BIN = 0x004e4942; // "BIN"
 
 function paddingTo4(length: number): number {
   return (ALIGNMENT - (length % ALIGNMENT)) % ALIGNMENT;

@@ -165,7 +165,7 @@ export function parseColors(raw: unknown): [string, string, string] | undefined 
   const colors = parts.map((part) => {
     if (typeof part !== 'string') throw new ApiError(400, 'Each color must be a hex string like #ffcc00.');
     const match = /^#?([0-9a-fA-F]{6})$/.exec(part.trim());
-    if (!match) throw new ApiError(400, `Color \"${part.trim()}\" is not valid. Use hex like #ffcc00.`);
+    if (!match) throw new ApiError(400, `Color "${part.trim()}" is not valid. Use hex like #ffcc00.`);
     return `#${match[1].toLowerCase()}`;
   });
   return colors as [string, string, string];
@@ -234,7 +234,7 @@ export function normalizeGenerateOptions(raw: GenerateInput): NormalizedOptions 
   }
   const rawPrompt = typeof raw.prompt === 'string' ? raw.prompt.trim() : '';
   if (!image && !rawPrompt) {
-    throw new ApiError(400, 'prompt is required. Send a text description, for example \"a golden retriever\", or send an image.');
+    throw new ApiError(400, 'prompt is required. Send a text description, for example "a golden retriever", or send an image.');
   }
   if (rawPrompt.length > MAX_PROMPT_LENGTH) {
     throw new ApiError(400, `prompt must be ${MAX_PROMPT_LENGTH} characters or fewer.`);
@@ -245,7 +245,7 @@ export function normalizeGenerateOptions(raw: GenerateInput): NormalizedOptions 
   if (raw.relief_style !== undefined && raw.relief_style !== null && raw.relief_style !== '') {
     const value = String(raw.relief_style).trim().toLowerCase();
     if (value !== 'sculpted' && value !== 'flat') {
-      throw new ApiError(400, `relief_style \"${String(raw.relief_style)}\" is not supported. Use one of: sculpted, flat.`);
+      throw new ApiError(400, `relief_style "${String(raw.relief_style)}" is not supported. Use one of: sculpted, flat.`);
     }
     reliefStyle = value;
   }
@@ -258,7 +258,7 @@ export function normalizeGenerateOptions(raw: GenerateInput): NormalizedOptions 
 
   const engine = raw.engine === undefined || raw.engine === null || raw.engine === '' ? 'flagship' : String(raw.engine).trim().toLowerCase();
   if (!VALID_ENGINES.includes(engine)) {
-    throw new ApiError(400, `engine \"${String(raw.engine)}\" is not supported. Use one of: ${VALID_ENGINES.join(', ')}.`);
+    throw new ApiError(400, `engine "${String(raw.engine)}" is not supported. Use one of: ${VALID_ENGINES.join(', ')}.`);
   }
 
   const engineDetail: ModelDetail = engine === 'flagship' ? 'high' : engine === 'balanced' ? 'medium' : 'low';
@@ -266,7 +266,7 @@ export function normalizeGenerateOptions(raw: GenerateInput): NormalizedOptions 
   if (raw.detail !== undefined && raw.detail !== null && raw.detail !== '') {
     const value = String(raw.detail).trim().toLowerCase() as ModelDetail;
     if (!VALID_DETAILS.includes(value)) {
-      throw new ApiError(400, `detail \"${String(raw.detail)}\" is not supported. Use one of: ${VALID_DETAILS.join(', ')}.`);
+      throw new ApiError(400, `detail "${String(raw.detail)}" is not supported. Use one of: ${VALID_DETAILS.join(', ')}.`);
     }
     detail = value;
   }
@@ -275,7 +275,7 @@ export function normalizeGenerateOptions(raw: GenerateInput): NormalizedOptions 
   if (raw.style !== undefined && raw.style !== null && raw.style !== '') {
     const value = String(raw.style).trim().toLowerCase() as ModelStyle;
     if (!VALID_STYLES.includes(value)) {
-      throw new ApiError(400, `style \"${String(raw.style)}\" is not supported. Use one of: ${VALID_STYLES.join(', ')}.`);
+      throw new ApiError(400, `style "${String(raw.style)}" is not supported. Use one of: ${VALID_STYLES.join(', ')}.`);
     }
     style = value;
   }
@@ -310,7 +310,7 @@ export function normalizeFormat(raw: unknown, fallback: ResponseFormat = 'json')
   if (value === 'json' || (OUTPUT_FORMATS as readonly string[]).includes(value)) {
     return value as ResponseFormat;
   }
-  throw new ApiError(400, `format \"${raw}\" is not supported. Use one of: json, glb, stl, obj, 3mf.`);
+  throw new ApiError(400, `format "${raw}" is not supported. Use one of: json, glb, stl, obj, 3mf.`);
 }
 
 function buildSummary(spec: ModelSpec, opts: NormalizedOptions, stats: ModelStats): ModelSummary {
@@ -431,7 +431,7 @@ export async function generateArtifact(
   options: { recipe?: boolean } = {},
 ): Promise<ModelArtifact> {
   if (!OUTPUT_FORMATS.includes(format)) {
-    throw new ApiError(400, `format \"${String(format)}\" is not supported. Use one of: ${OUTPUT_FORMATS.join(', ')}.`);
+    throw new ApiError(400, `format "${String(format)}" is not supported. Use one of: ${OUTPUT_FORMATS.join(', ')}.`);
   }
   const opts = normalizeGenerateOptions(input);
   const spec = await prepareSpec(opts);
