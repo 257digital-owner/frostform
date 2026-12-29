@@ -106,7 +106,7 @@ export function createFrostformMcpServer(ctx: McpContext): McpServer {
     {
       instructions:
         'Frostform is an open-source procedural 3D studio. Use frostform_generate_model to turn a text prompt or a reference '
-        + 'image into a 3D file (GLB for game engines and Blender, STL/OBJ/3MF for CAD and 3D printing). Send an image as a '
+        + 'image into a 3D file (GLB for game engines and Blender, game-ready GLB with format game, STL/OBJ/3MF for CAD and 3D printing). Send an image as a '
         + 'base64 data URL to build a 3D relief with relief_style and relief_depth options. Use frostform_preview_model to check '
         + 'the model type, title, colors and triangle count before exporting, and frostform_list_families to see model types, '
         + 'styles, engines and example prompts. The same prompt always builds the same model.',
@@ -120,14 +120,16 @@ export function createFrostformMcpServer(ctx: McpContext): McpServer {
       description:
         'Build a 3D model from a text prompt or a reference image with Frostform and save it as a file. Use this when the user '
         + 'asks for a 3D model, prop, character, creature, vehicle, building, food or printable object, or wants a 3D relief '
-        + 'from a photo or logo. Formats: glb (default; Godot, Blender, Unity, Unreal, three.js), stl, obj and 3mf (3D printing '
+        + 'from a photo or logo. Formats: glb (default; Godot, Blender, Unity, Unreal, three.js), game (game-ready static GLB: merged, welded, simplified to the polys triangle budget, with UVs and crease-aware normals), stl, obj and 3mf (3D printing '
         + 'and CAD; millimeters, Z-up, base at 0, longest side 100 mm unless size_mm is set). '
         + 'In local stdio mode the file is saved to disk. In remote HTTP mode a download link is returned (valid for 1 hour; the file is rebuilt from the signed recipe in the link if the server restarts).',
       inputSchema: {
         prompt: z.string().min(1).max(1200).optional()
           .describe("Text description of the model, for example 'a golden retriever', 'a birthday cake with candles' or 'a red dragon with golden horns'. Optional when image is sent."),
         format: z.enum(OUTPUT_FORMATS).optional()
-          .describe("Output file format: 'glb' (default), 'stl', 'obj' or '3mf'."),
+          .describe("Output file format: 'glb' (default), 'game' (game-ready GLB), 'stl', 'obj' or '3mf'."),
+        polys: z.number().int().min(100).max(200000).optional()
+          .describe("Target triangle count for format 'game' (100 to 200000, default 10000)."),
         output_path: z.string().optional()
           .describe('Local stdio mode only: file or folder to save into. Relative paths go inside the output folder. Ignored by the remote HTTP server.'),
         ...modelOptionsShape,

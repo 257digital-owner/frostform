@@ -7,6 +7,12 @@ import { build3MF, buildBinarySTL, buildOBJ, collectCadTriangles } from '../src/
 import { hasTurnaroundViews } from '../src/three/imageGrid';
 import { slugify } from '../src/three/exportGlb';
 import { encodeGlb } from '../src/three/glb/encode';
+import {
+  DEFAULT_GAME_TRIANGLES,
+  GAME_TRIANGLE_MAX,
+  GAME_TRIANGLE_MIN,
+  buildGameReadyMesh,
+} from '../src/three/gameMesh';
 
 /**
  * Node wrapper around the same procedural engine the browser studio uses.
@@ -19,7 +25,7 @@ export const API_VERSION = '1.0.0';
 export const FILE_TTL_MS = 60 * 60 * 1000;
 export const DEFAULT_SITE_URL = 'https://257digital-owner.github.io/frostform';
 
-export const OUTPUT_FORMATS = ['glb', 'stl', 'obj', '3mf'] as const;
+export const OUTPUT_FORMATS = ['glb', 'game', 'stl', 'obj', '3mf'] as const;
 export type OutputFormat = (typeof OUTPUT_FORMATS)[number];
 export type ResponseFormat = OutputFormat | 'json';
 
@@ -28,6 +34,11 @@ export const FORMAT_INFO: Record<OutputFormat, { mime: string; label: string; us
     mime: 'model/gltf-binary',
     label: 'GLB',
     use: 'Game engines, Blender and any glTF viewer. Materials included.',
+  },
+  game: {
+    mime: 'model/gltf-binary',
+    label: 'Game GLB',
+    use: 'Game engines. One merged static mesh, reduced to the polys budget (default 10,000 triangles), with UVs, vertex colours and crease-aware normals.',
   },
   stl: {
     mime: 'model/stl',
@@ -100,6 +111,7 @@ export interface GenerateInput {
   remove_background?: unknown;
   size_mm?: unknown;
   stretch?: unknown;
+  polys?: unknown;
 }
 
 export interface NormalizedOptions {
@@ -116,6 +128,7 @@ export interface NormalizedOptions {
   removeBackground: boolean;
   sizeMm?: number;
   stretch?: [number, number, number];
+  polys: number;
 }
 
 export interface ModelSummary {
@@ -209,6 +222,15 @@ function parseNumberInRange(raw: unknown, min: number, max: number, name: string
   return value;
 }
 
+function parsePolys(raw: unknown): number {
+  if (raw === undefined || raw === null || raw === '') return DEFAULT_GAME_TRIANGLES;
+  const value = typeof raw === 'string' ? Number(raw.trim()) : raw;
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < GAME_TRIANGLE_MIN || value > GAME_TRIANGLE_MAX) {
+    throw new ApiError(400, `polys must be an integer from ${GAME_TRIANGLE_MIN} to ${GAME_TRIANGLE_MAX}.`);
+  }
+  return value;
+}
+
 function parseStretch(raw: unknown): [number, number, number] | undefined {
   if (raw === undefined || raw === null || raw === '') return undefined;
   const parts = typeof raw === 'string' ? raw.split(',') : Array.isArray(raw) ? raw : null;
@@ -298,19 +320,20 @@ export function normalizeGenerateOptions(raw: GenerateInput): NormalizedOptions 
     removeBackground,
     sizeMm,
     stretch,
+    polys: parsePolys(raw.polys),
   };
 }
 
 export function normalizeFormat(raw: unknown, fallback: ResponseFormat = 'json'): ResponseFormat {
   if (raw === undefined || raw === null || raw === '') return fallback;
   if (typeof raw !== 'string') {
-    throw new ApiError(400, 'format must be one of: json, glb, stl, obj, 3mf.');
+    throw new ApiError(400, `format must be one of: json, ${OUTPUT_FORMATS.join(', ')}.`);
   }
   const value = raw.trim().toLowerCase().replace(/^\./, '');
   if (value === 'json' || (OUTPUT_FORMATS as readonly string[]).includes(value)) {
     return value as ResponseFormat;
   }
-  throw new ApiError(400, `format "${raw}" is not supported. Use one of: json, glb, stl, obj, 3mf.`);
+  throw new ApiError(400, `format "${raw}" is not supported. Use one of: json, ${OUTPUT_FORMATS.join(', ')}.`);
 }
 
 function buildSummary(spec: ModelSpec, opts: NormalizedOptions, stats: ModelStats): ModelSummary {
@@ -393,10 +416,22 @@ async function buildArtifact(opts: NormalizedOptions, spec: ModelSpec, format: O
   const root = buildModel(spec);
   root.updateMatrixWorld(true);
   try {
-    const stats = computeStats(root);
+    let stats = computeStats(root);
     let bytes: Uint8Array;
+    let filename = `${slugify(spec.title)}.${format}`;
     if (format === 'glb') {
       bytes = encodeGlb(root);
+    } else if (format === 'game') {
+      const game = buildGameReadyMesh(root, { triangleBudget: opts.polys });
+      try {
+        bytes = encodeGlb(game.mesh);
+      } finally {
+        game.mesh.geometry.dispose();
+        const materials = Array.isArray(game.mesh.material) ? game.mesh.material : [game.mesh.material];
+        materials.forEach((material) => material.dispose());
+      }
+      stats = game.stats;
+      filename = `${slugify(spec.title)}-game.glb`;
     } else {
       if (spec.family === 'relief' && spec.imageModel && !hasTurnaroundViews(spec.imageModel)) {
         // Image reliefs stand upright in the viewer. Lay them flat for CAD so the image
@@ -415,7 +450,7 @@ async function buildArtifact(opts: NormalizedOptions, spec: ModelSpec, format: O
     return {
       summary: buildSummary(spec, opts, stats),
       format,
-      filename: `${slugify(spec.title)}.${format}`,
+      filename,
       mimeType: FORMAT_INFO[format].mime,
       bytes,
     };
@@ -448,9 +483,10 @@ export async function generateArtifact(
       seed: spec.seed,
       relief: spec.relief,
       rescale: spec.rescale,
+      polys: format === 'game' ? opts.polys : undefined,
       expiresAt: Math.floor((Date.now() + FILE_TTL_MS) / 1000),
     };
-    artifact.recipe = encodeRecipe(meta, spec.imageModel, format === 'glb');
+    artifact.recipe = encodeRecipe(meta, spec.imageModel, format === 'glb' || format === 'game');
   }
   return artifact;
 }
@@ -478,6 +514,7 @@ export async function generateArtifactFromRecipe(token: string): Promise<ModelAr
     relief_depth: meta.relief?.depth,
     size_mm: meta.rescale?.sizeMm,
     stretch: meta.rescale ? [meta.rescale.x, meta.rescale.y, meta.rescale.z] : undefined,
+    polys: meta.polys,
   };
   let opts: NormalizedOptions;
   let spec: ModelSpec;
