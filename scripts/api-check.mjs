@@ -307,6 +307,20 @@ try {
       'openapi lists image and relief fields',
       openapiRes.status === 200 && openapiText.includes('"image"') && openapiText.includes('relief_style') && openapiText.includes('size_mm'),
     );
+    let openapiDoc = null;
+    try { openapiDoc = JSON.parse(openapiText); } catch {}
+    const postSchema = openapiDoc?.components?.schemas?.GenerateRequest?.properties ?? {};
+    const getParams = openapiDoc?.paths?.['/api/generate']?.get?.parameters ?? [];
+    const getPolys = getParams.find((p) => p.name === 'polys');
+    const getFormat = getParams.find((p) => p.name === 'format');
+    check(
+      'openapi lists game and polys for POST and GET',
+      postSchema.format?.enum?.includes('game')
+        && postSchema.polys?.type === 'integer' && postSchema.polys?.minimum === 100 && postSchema.polys?.maximum === 200000
+        && getFormat?.schema?.enum?.includes('game')
+        && getPolys?.schema?.type === 'integer' && getPolys?.schema?.minimum === 100 && getPolys?.schema?.maximum === 200000,
+      `POST polys: ${postSchema.polys ? 'yes' : 'no'}, GET polys: ${getPolys ? 'yes' : 'no'}`,
+    );
     const familiesRes = await req('/api/families', { headers: auth });
     const families = await familiesRes.json().catch(() => null);
     check(
@@ -397,6 +411,14 @@ try {
       'game format defaults to a 10,000 triangle budget',
       gameDefaultRes.status === 200 && gameDefaultInfo.triangles > 2500 && gameDefaultInfo.triangles <= 10000,
       `${gameDefaultInfo.triangles} tris`,
+    );
+    const getGameRes = await req('/api/generate?prompt=a%20golden%20retriever&format=game&polys=1500', { headers: auth });
+    const getGameInfo = parseGlbInfo(Buffer.from(await getGameRes.arrayBuffer()));
+    check(
+      'GET /api/generate game honors polys',
+      getGameRes.status === 200 && getGameRes.headers.get('content-type')?.includes('gltf-binary') && getGameInfo.magic
+        && getGameInfo.triangles > 100 && getGameInfo.triangles <= 1500 && getGameInfo.meshes === 1,
+      `${getGameRes.status} ${getGameInfo.triangles} tris, ${getGameInfo.meshes} mesh`,
     );
 
     // ---- REST: input validation ----
