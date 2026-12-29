@@ -75,6 +75,14 @@ const CURL_GLB = `curl -L "${API_BASE}/api/generate?prompt=a%20golden%20retrieve
   -H "Authorization: Bearer YOUR_KEY" \\
   -o golden-retriever.glb`;
 
+const CURL_GAME = `# One static, merged, lower-poly mesh for a game engine. polys sets the
+# triangle budget (100 to 200000, default 10000). It works in POST and GET.
+curl -s -X POST "${API_BASE}/api/generate" \\
+  -H "Content-Type: application/json" \\
+  -H "Authorization: Bearer YOUR_KEY" \\
+  -d '{"prompt":"a race car","format":"game","polys":10000}' \\
+  -o race-car-game.glb`;
+
 const CURL_STL = `curl -s -X POST "${API_BASE}/api/generate" \\
   -H "Content-Type: application/json" \\
   -H "Authorization: Bearer YOUR_KEY" \\
@@ -109,7 +117,7 @@ const SAMPLE_RESPONSE = `{
 const TOOLS = [
   {
     name: 'frostform_generate_model',
-    note: 'Builds a model from a prompt or a reference image and saves it as GLB, STL, OBJ or 3MF. Image input takes a base64 data URL and builds a relief; use relief_style, relief_depth, remove_background, size_mm and stretch to tune it. Local mode writes the file to disk. Remote mode returns a signed download link that works for 1 hour without a key, and the file is rebuilt from the signed recipe in the link if the server restarts.',
+    note: 'Builds a model from a prompt or a reference image and saves it as GLB, game-ready GLB, STL, OBJ or 3MF. Set format to game and polys (100 to 200000, default 10000) to get one static merged mesh with vertex colours, UVs and crease-aware normals. Image input takes a base64 data URL and builds a relief; use relief_style, relief_depth, remove_background, size_mm and stretch to tune it. Local mode writes the file to disk. Remote mode returns a signed download link that works for 1 hour without a key, and the file is rebuilt from the signed recipe in the link if the server restarts.',
   },
   {
     name: 'frostform_preview_model',
@@ -124,8 +132,8 @@ const TOOLS = [
 const ENDPOINTS = [
   { method: 'GET', path: '/api/health', note: 'Health check. Always open, no key needed.' },
   { method: 'GET', path: '/api/families', note: 'Model types, example prompts, styles, engines and formats.' },
-  { method: 'POST', path: '/api/generate', note: 'JSON body: prompt or image (data URL or base64), format (json, glb, stl, obj, 3mf), style, engine, detail, title, colors, seed, relief_style, relief_depth, remove_background, size_mm, stretch. Returns JSON details or the model file.' },
-  { method: 'GET', path: '/api/generate', note: 'Direct file link with query parameters: prompt, format, style, engine, title, colors, seed, size_mm, stretch.' },
+  { method: 'POST', path: '/api/generate', note: 'JSON body: prompt or image (data URL or base64), format (json, glb, game, stl, obj, 3mf), style, engine, detail, title, colors, seed, polys (game triangle budget, 100 to 200000, default 10000), relief_style, relief_depth, remove_background, size_mm, stretch. Returns JSON details or the model file.' },
+  { method: 'GET', path: '/api/generate', note: 'Direct file link with query parameters: prompt, format (json, glb, game, stl, obj, 3mf), style, engine, title, colors, seed, polys (100 to 200000, default 10000), size_mm, stretch.' },
   { method: 'GET', path: '/api/openapi.json', note: 'OpenAPI 3.1 description of the API.' },
   { method: 'POST', path: '/mcp', note: 'MCP Streamable HTTP endpoint for agents.' },
 ];
@@ -203,7 +211,7 @@ export default function Agents() {
           </div>
           <div className="agents-hero__chips">
             <span><Box size={13} /> 20 model types</span>
-            <span><Download size={13} /> GLB, STL, OBJ, 3MF</span>
+            <span><Download size={13} /> GLB, game GLB, STL, OBJ, 3MF</span>
             <span><Layers size={13} /> 3 MCP tools</span>
             <span><Lock size={13} /> Optional API key</span>
           </div>
@@ -356,13 +364,21 @@ export default function Agents() {
               </ul>
               <p className="agents-note">
                 <strong>Body fields:</strong> <code className="agents-inline">prompt</code> (1 to 1200 characters),{' '}
-                <code className="agents-inline">format</code> (<code className="agents-inline">json</code> is the default),{' '}
+                <code className="agents-inline">format</code> (<code className="agents-inline">json</code> is the default;{' '}
+                <code className="agents-inline">game</code> returns a game-ready GLB),{' '}
                 <code className="agents-inline">style</code> (realistic, cute, lowpoly, clay, scifi),{' '}
                 <code className="agents-inline">engine</code> (flagship, balanced, lowpoly),{' '}
                 <code className="agents-inline">detail</code> (high, medium, low),{' '}
                 <code className="agents-inline">title</code>, <code className="agents-inline">colors</code> (three hex
                 values) and <code className="agents-inline">seed</code>. The same prompt and seed always build the same
                 model.
+              </p>
+              <p className="agents-note">
+                <strong>Game-ready GLB:</strong> set <code className="agents-inline">format</code> to{' '}
+                <code className="agents-inline">game</code> to get one static merged mesh with welded vertices, vertex
+                colours, box UVs and crease-aware normals. Set <code className="agents-inline">polys</code> from 100 to
+                200000 to choose the triangle budget (default 10000). It works in the POST body and in the GET query.
+                Game GLB is static: use <code className="agents-inline">glb</code> to keep a rig and its animation clips.
               </p>
               <p className="agents-note">
                 <strong>Image to 3D:</strong> send <code className="agents-inline">image</code> as a data URL
@@ -386,8 +402,9 @@ export default function Agents() {
             <div className="agents-api-examples">
               <CodeBlock id="curl-preview" title="1 · Preview a prompt (JSON)" code={CURL_PREVIEW} {...codeProps} />
               <CodeBlock id="curl-glb" title="2 · Download a GLB" code={CURL_GLB} {...codeProps} />
-              <CodeBlock id="curl-stl" title="3 · Printable STL with your own colors" code={CURL_STL} {...codeProps} />
-              <CodeBlock id="curl-image" title="4 · Image to 3D relief (STL)" code={CURL_IMAGE} {...codeProps} />
+              <CodeBlock id="curl-game" title="3 · Game-ready GLB with a poly budget" code={CURL_GAME} {...codeProps} />
+              <CodeBlock id="curl-stl" title="4 · Printable STL with your own colors" code={CURL_STL} {...codeProps} />
+              <CodeBlock id="curl-image" title="5 · Image to 3D relief (STL)" code={CURL_IMAGE} {...codeProps} />
               <CodeBlock id="sample-response" title="Example JSON response" code={SAMPLE_RESPONSE} {...codeProps} />
             </div>
           </div>
