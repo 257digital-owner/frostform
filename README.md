@@ -43,9 +43,13 @@ API key, and no paid plan.
 - **Engine levels**: Frostform Detail, Frostform Swift and Frostform Low.
 - **Live preview**: orbit, turntable spin, grid, motion, and Textured, Clay,
   Wire and Normals shading.
-- **GLB export**: download the mesh with materials and any baked animation.
-  Other format buttons (FBX, OBJ, STL, 3MF) are shown for layout only and fall
-  back to a GLB download.
+- **GLB export**: download the mesh with materials and any baked animation,
+  plus STL, OBJ and 3MF files for CAD and 3D printing.
+- **Game-ready GLB**: merge all parts into one static mesh, weld vertices, cut
+  triangles to a budget (10k in the studio; set `polys` in the API from 100 to
+  200000), merge materials into vertex colours, and add box UVs and crease-aware
+  normals. Game GLB is static: for rigged characters, the rigged GLB keeps the
+  6 clips.
 - **Sprite Studio**: 5 character classes (Knight, Mage, Ranger, Hero, Bot), a
   20-joint rig and 6 clips (Idle, Walk, Run, Jump, Wave, Attack). Exports a
   2048 x 1536 sprite sheet, a 3072 x 384 turnaround sheet, and a rigged GLB
@@ -103,13 +107,17 @@ npm run api        # same as npm start
 | --- | --- | --- |
 | `GET` | `/api/health` | Health check. Always open. |
 | `GET` | `/api/families` | Model types, example prompts, styles, engines and formats. |
-| `POST` | `/api/generate` | JSON body with `prompt` or `image`, plus optional `format`, `style`, `engine`, `detail`, `title`, `colors`, `seed`, `relief_style`, `relief_depth`, `remove_background`, `size_mm`, `stretch`. |
+| `POST` | `/api/generate` | JSON body with `prompt` or `image`, plus optional `format`, `style`, `engine`, `detail`, `title`, `colors`, `seed`, `polys`, `relief_style`, `relief_depth`, `remove_background`, `size_mm`, `stretch`. |
 | `GET` | `/api/generate` | Same result with query parameters, handy as a direct file link. |
 | `GET` | `/api/openapi.json` | OpenAPI 3.1 description of the API. |
 | `POST` | `/mcp` | MCP Streamable HTTP endpoint for remote agents. |
 
-`format` is `json` (default: model details only), `glb`, `stl`, `obj` or `3mf`.
-Binary formats return the file with `Content-Disposition`. Example:
+`format` is `json` (default: model details only), `glb`, `game`, `stl`, `obj` or
+`3mf`. `game` returns a game-ready static GLB: one merged mesh, welded vertices,
+materials merged into vertex colours, UVs, crease-aware normals, and a triangle
+count set by `polys` in the POST body (100 to 200000, default 10000). `game` is
+a static mesh, so use `glb` to keep a rig and its animation clips. Binary formats
+return the file with `Content-Disposition`. Example:
 
 ```bash
 curl -s -X POST http://localhost:8787/api/generate \
@@ -149,7 +157,7 @@ without the header until it expires after 1 hour. If the server restarts, sleeps
 or drops the file from memory, it rebuilds the file from the signed recipe on
 download, so the link keeps working. Image links store the analyzed pixel grid:
 the depth grid is lossless (STL, OBJ and 3MF match the original bytes), and GLB
-links also store a compact color palette. Without a valid token, the file link
+and game GLB links also store a compact color palette. Without a valid token, the file link
 needs the key like any other `/api/*` path.
 
 ### MCP server
@@ -157,9 +165,9 @@ needs the key like any other `/api/*` path.
 Tools exposed by both the stdio and HTTP servers:
 
 - `frostform_generate_model`: build a model from a prompt or a reference image
-  and save it as GLB, STL, OBJ or 3MF. Image input takes a data URL or base64
-  string and supports `relief_style`, `relief_depth`, `remove_background`,
-  `size_mm` and `stretch`. Local stdio mode writes the file to disk; remote HTTP
+  and save it as GLB, game-ready GLB, STL, OBJ or 3MF. Image input takes a data
+  URL or base64 string and supports `relief_style`, `relief_depth`,
+  `remove_background`, `size_mm`, `stretch` and `polys` (game triangle budget). Local stdio mode writes the file to disk; remote HTTP
   mode returns a signed download link that works without a key for 1 hour and
   rebuilds the file from its signed recipe after a restart or sleep.
 - `frostform_preview_model`: return the title, family, style, colors and
@@ -278,6 +286,10 @@ fully in the browser:
    own encoder in `src/three/glb/`: it flattens the scene graph, converts
    colour-only PBR materials, packs geometry and animation data into aligned
    buffer views, and writes the JSON and BIN chunks.
+6. Game-ready export first runs the model through `src/three/gameMesh.ts`: it
+   bakes every part into world space, merges materials into vertex colours,
+   welds vertices, reduces triangles with a quadric error simplifier
+   (`src/three/gameDecimate.ts`), and rebuilds crease-angle normals and box UVs.
 
 The interface is React + TypeScript, bundled with Vite. Routing uses React
 Router. All state (local profile, saved models, open dialogs) lives in the
@@ -304,7 +316,7 @@ src/
     home/              landing page sections
     workspace/         studio controls, sprite modal, history list
   styles/              plain CSS, one file per area
-  three/               procedural engine, rigs, sprite renderer, GLB export
+  three/               procedural engine, rigs, sprite renderer, GLB export, game mesh
 server/                Node REST API and MCP server (stdio and HTTP)
 scripts/api-check.mjs  Self-contained REST API and MCP checks (npm test)
 render.yaml            Render Blueprint for the studio static site and the API service
