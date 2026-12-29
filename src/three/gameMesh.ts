@@ -10,7 +10,9 @@ import { decimateMesh } from './gameDecimate';
  * - materials are grouped into a few appearance classes and their base
  *   colours move into vertex colours, which cuts draw calls
  * - duplicate vertices are welded, then a quadric error simplifier reduces
- *   the triangle count to a polygon budget
+ *   the triangle count to a polygon budget; each connected part gets a share
+ *   of the budget and small parts keep a minimum triangle count, so sparkles,
+ *   bolts and lights stay round instead of collapsing into shards
  * - smooth normals with a crease angle are rebuilt, so curved parts shade
  *   smoothly and hard edges stay sharp (faceted parts stay faceted)
  * - box-projected UVs in 0..1 are added for future texturing
@@ -19,6 +21,8 @@ import { decimateMesh } from './gameDecimate';
 export const DEFAULT_GAME_TRIANGLES = 10000;
 export const GAME_TRIANGLE_MIN = 100;
 export const GAME_TRIANGLE_MAX = 200000;
+/** Triangles a small part keeps when the budget allows (scaled down on tiny budgets). */
+export const MIN_PART_TRIANGLES = 40;
 
 export interface GameMeshOptions {
   /** Target triangle count. The mesh can stay below it when parts are small. */
@@ -276,6 +280,7 @@ function weldBucket(bucket: SourceBucket, tolerance: number): BucketMesh {
   const colorCounts: number[] = [];
   const indices: number[] = [];
   const map = new Map<string, number>();
+  const faces = new Set<string>();
   const cornerCount = Math.floor(bucket.positions.length / 3);
   const weldByColor = !bucket.vertexColoured;
 
@@ -306,7 +311,15 @@ function weldBucket(bucket: SourceBucket, tolerance: number): BucketMesh {
       tri[k] = vertex;
     }
     if (tri[0] === tri[1] || tri[1] === tri[2] || tri[0] === tri[2]) degenerate = true;
-    if (!degenerate) indices.push(tri[0], tri[1], tri[2]);
+    if (degenerate) continue;
+    // Drop faces that repeat the same three vertices as an earlier face.
+    const lo = Math.min(tri[0], tri[1], tri[2]);
+    const hi = Math.max(tri[0], tri[1], tri[2]);
+    const mid = tri[0] + tri[1] + tri[2] - lo - hi;
+    const faceKey = `${lo},${mid},${hi}`;
+    if (faces.has(faceKey)) continue;
+    faces.add(faceKey);
+    indices.push(tri[0], tri[1], tri[2]);
   }
 
   // Average colours of corners that welded onto the same vertex.
@@ -325,26 +338,96 @@ function weldBucket(bucket: SourceBucket, tolerance: number): BucketMesh {
   };
 }
 
-/** Splits bucket triangles into targets proportional to their sizes. */
-function allocateTargets(counts: number[], budget: number): number[] {
+/** Counts triangles per connected part (shell) of a welded bucket mesh. */
+function partTriangleCounts(mesh: BucketMesh): number[] {
+  const { positions, indices } = mesh;
+  const vertexCount = Math.floor(positions.length / 3);
+  const triangleCount = Math.floor(indices.length / 3);
+  if (triangleCount === 0) return [];
+
+  const parent = new Int32Array(vertexCount);
+  for (let v = 0; v < vertexCount; v++) parent[v] = v;
+  const find = (start: number): number => {
+    let root = start;
+    while (parent[root] !== root) root = parent[root];
+    let v = start;
+    while (parent[v] !== root) {
+      const next = parent[v];
+      parent[v] = root;
+      v = next;
+    }
+    return root;
+  };
+  for (let t = 0; t < triangleCount; t++) {
+    const ra = find(indices[t * 3]);
+    const rb = find(indices[t * 3 + 1]);
+    const rc = find(indices[t * 3 + 2]);
+    if (rb !== ra) parent[rb] = ra;
+    if (rc !== ra) parent[rc] = ra;
+  }
+
+  const counts = new Map<number, number>();
+  for (let t = 0; t < triangleCount; t++) {
+    const root = find(indices[t * 3]);
+    counts.set(root, (counts.get(root) ?? 0) + 1);
+  }
+  return Array.from(counts.values());
+}
+
+/** Largest per-part triangle floor (up to MIN_PART_TRIANGLES) that fits the budget. */
+function choosePartFloor(partCounts: number[][], budget: number): number {
+  const all = partCounts.flat();
+  const floorTotal = (limit: number): number => all.reduce((sum, count) => sum + Math.min(count, limit), 0);
+  if (floorTotal(MIN_PART_TRIANGLES) <= budget) return MIN_PART_TRIANGLES;
+  let lo = 1;
+  let hi = MIN_PART_TRIANGLES;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (floorTotal(mid) <= budget) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
+}
+
+/**
+ * Splits the triangle budget over material buckets. Every bucket first
+ * reserves the minimum share of its parts (so sparkles, bolts and lights
+ * keep their shape); the rest follows bucket size, so the quadric simplifier
+ * still decides which large surfaces give up the most triangles.
+ */
+function allocateTargets(counts: number[], floors: number[], budget: number): number[] {
   const total = counts.reduce((sum, count) => sum + count, 0);
   if (total <= budget) return counts.slice();
-  const targets = counts.map((count) => Math.min(count, Math.max(1, Math.floor((count * budget) / total))));
-  let assigned = targets.reduce((sum, count) => sum + count, 0);
-  while (assigned < budget) {
-    let best = -1;
-    let bestShare = -1;
-    for (let i = 0; i < counts.length; i++) {
-      if (targets[i] >= counts[i]) continue;
-      const share = counts[i] / total;
-      if (share > bestShare) {
-        bestShare = share;
-        best = i;
-      }
+  const capacity = counts.map((count, i) => count - floors[i]);
+  const capacitySum = capacity.reduce((sum, count) => sum + count, 0);
+  const remaining = Math.max(0, budget - floors.reduce((sum, count) => sum + count, 0));
+  const targets = floors.slice();
+  if (remaining === 0 || capacitySum === 0) return targets;
+
+  const fractions: { index: number; frac: number }[] = [];
+  let placed = 0;
+  for (let i = 0; i < counts.length; i++) {
+    if (capacity[i] <= 0) continue;
+    const exact = (remaining * capacity[i]) / capacitySum;
+    const take = Math.min(capacity[i], Math.floor(exact));
+    targets[i] += take;
+    placed += take;
+    fractions.push({ index: i, frac: exact - take });
+  }
+  fractions.sort((a, b) => b.frac - a.frac || a.index - b.index);
+  let left = remaining - placed;
+  for (let k = 0; left > 0 && k < fractions.length; k++) {
+    const i = fractions[k].index;
+    if (targets[i] < counts[i]) {
+      targets[i] += 1;
+      left -= 1;
     }
-    if (best < 0) break;
-    targets[best] += 1;
-    assigned += 1;
+  }
+  for (let i = 0; left > 0 && i < counts.length; i++) {
+    while (left > 0 && targets[i] < counts[i]) {
+      targets[i] += 1;
+      left -= 1;
+    }
   }
   return targets;
 }
@@ -527,8 +610,11 @@ export function buildGameReadyMesh(root: THREE.Object3D, options: GameMeshOption
   const bounds: Bounds = { min, max };
 
   const welded = buckets.map((bucket) => weldBucket(bucket, tolerance));
-  const counts = welded.map((mesh) => Math.floor(mesh.indices.length / 3));
-  const targets = allocateTargets(counts, budget);
+  const bucketCounts = welded.map((mesh) => Math.floor(mesh.indices.length / 3));
+  const partCounts = welded.map((mesh) => partTriangleCounts(mesh));
+  const partFloor = choosePartFloor(partCounts, budget);
+  const floors = partCounts.map((counts) => counts.reduce((sum, count) => sum + Math.min(count, partFloor), 0));
+  const targets = allocateTargets(bucketCounts, floors, budget);
   const materials: (THREE.MeshStandardMaterial | THREE.MeshBasicMaterial)[] = [];
   const finalPositions: number[] = [];
   const finalNormals: number[] = [];
@@ -539,14 +625,23 @@ export function buildGameReadyMesh(root: THREE.Object3D, options: GameMeshOption
 
   for (let b = 0; b < buckets.length; b++) {
     const bucket = buckets[b];
-    const mesh = welded[b];
-    if (counts[b] === 0) continue;
-    const simplified = decimateMesh(
-      { positions: mesh.positions, colors: mesh.colors, indices: mesh.indices, targetTriangles: targets[b] },
-      targets[b],
-    );
-    if (simplified.indices.length === 0) continue;
-    const baked = bakeBucket(bucket, simplified, bounds, creaseAngle);
+    if (bucketCounts[b] === 0) continue;
+    const target = targets[b];
+    const mesh =
+      target < bucketCounts[b]
+        ? decimateMesh(
+            {
+              positions: welded[b].positions,
+              colors: welded[b].colors,
+              indices: welded[b].indices,
+              targetTriangles: target,
+              minComponentTriangles: partFloor,
+            },
+            target,
+          )
+        : welded[b];
+    if (mesh.indices.length === 0) continue;
+    const baked = bakeBucket(bucket, mesh, bounds, creaseAngle);
     const indexOffset = finalPositions.length / 3;
     const start = finalIndices.length;
     for (let i = 0; i < baked.positions.length; i++) finalPositions.push(baked.positions[i]);
