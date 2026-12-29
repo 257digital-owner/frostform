@@ -274,8 +274,10 @@ fully in the browser:
 4. For sprites, the rig builder dresses the selected archetype, a 20-joint
    skeleton drives 6 animation clips, and an offscreen renderer bakes the sprite
    sheet and turnaround.
-5. Export encodes the model (and clips) as binary glTF (`.glb`) with Three.js'
-   `GLTFExporter`.
+5. Export compiles the model (and clips) to binary glTF (`.glb`) with Frostform's
+   own encoder in `src/three/glb/`: it flattens the scene graph, converts
+   colour-only PBR materials, packs geometry and animation data into aligned
+   buffer views, and writes the JSON and BIN chunks.
 
 The interface is React + TypeScript, bundled with Vite. Routing uses React
 Router. All state (local profile, saved models, open dialogs) lives in the
