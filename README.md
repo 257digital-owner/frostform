@@ -115,9 +115,9 @@ npm run api        # same as npm start
 `format` is `json` (default: model details only), `glb`, `game`, `stl`, `obj` or
 `3mf`. `game` returns a game-ready static GLB: one merged mesh, welded vertices,
 materials merged into vertex colours, UVs, crease-aware normals, and a triangle
-count set by `polys` in the POST body (100 to 200000, default 10000). `game` is
-a static mesh, so use `glb` to keep a rig and its animation clips. Binary formats
-return the file with `Content-Disposition`. Example:
+count set by `polys` in the POST body or the GET query (100 to 200000, default
+10000). `game` is a static mesh, so use `glb` to keep a rig and its animation
+clips. Binary formats return the file with `Content-Disposition`. Example:
 
 ```bash
 curl -s -X POST http://localhost:8787/api/generate \
