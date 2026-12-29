@@ -1,4 +1,3 @@
-import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
 import { ENGINE_OPTIONS, FAMILY_LABEL, PROMPT_SUGGESTIONS, STYLE_OPTIONS } from '../src/data';
 import type { ModelDetail, ModelRescale, ModelSpec, ModelStats, ModelStyle, ReliefStyle, ShapeFamily } from '../src/types';
 import { analyzeImage, parseImageInput, type ParsedImage } from './image';
@@ -7,39 +6,14 @@ import { buildModel, computeStats, disposeModel, generateModelSpec } from '../sr
 import { build3MF, buildBinarySTL, buildOBJ, collectCadTriangles } from '../src/three/exportCad';
 import { hasTurnaroundViews } from '../src/three/imageGrid';
 import { slugify } from '../src/three/exportGlb';
+import { encodeGlb } from '../src/three/glb/encode';
 
 /**
  * Node wrapper around the same procedural engine the browser studio uses.
  * The engine only needs Three.js math and geometry, so it runs headless here.
- * Three's GLTFExporter asks for FileReader when it packs a binary GLB, which
- * Node does not provide, so a small Blob-based shim is installed once.
+ * GLB files are packed by Frostform's own encoder (src/three/glb), which needs
+ * no browser APIs.
  */
-class NodeFileReader {
-  result: ArrayBuffer | string | null = null;
-  onloadend: (() => void) | null = null;
-  onerror: ((error: unknown) => void) | null = null;
-
-  readAsArrayBuffer(blob: Blob): void {
-    blob.arrayBuffer().then((buffer) => {
-      this.result = buffer;
-      this.onloadend?.();
-    }, (error) => this.onerror?.(error));
-  }
-
-  readAsDataURL(blob: Blob): void {
-    blob.arrayBuffer().then((buffer) => {
-      const base64 = Buffer.from(buffer).toString('base64');
-      this.result = `data:${blob.type || 'application/octet-stream'};base64,${base64}`;
-      this.onloadend?.();
-    }, (error) => this.onerror?.(error));
-  }
-}
-
-const globalScope = globalThis as unknown as { FileReader?: unknown };
-if (typeof globalScope.FileReader === 'undefined') {
-  globalScope.FileReader = NodeFileReader;
-}
-
 export const API_VERSION = '1.0.0';
 /** How long a generated file and its signed download link stay valid. */
 export const FILE_TTL_MS = 60 * 60 * 1000;
@@ -191,7 +165,7 @@ export function parseColors(raw: unknown): [string, string, string] | undefined 
   const colors = parts.map((part) => {
     if (typeof part !== 'string') throw new ApiError(400, 'Each color must be a hex string like #ffcc00.');
     const match = /^#?([0-9a-fA-F]{6})$/.exec(part.trim());
-    if (!match) throw new ApiError(400, `Color "${part.trim()}" is not valid. Use hex like #ffcc00.`);
+    if (!match) throw new ApiError(400, `Color \"${part.trim()}\" is not valid. Use hex like #ffcc00.`);
     return `#${match[1].toLowerCase()}`;
   });
   return colors as [string, string, string];
@@ -260,7 +234,7 @@ export function normalizeGenerateOptions(raw: GenerateInput): NormalizedOptions 
   }
   const rawPrompt = typeof raw.prompt === 'string' ? raw.prompt.trim() : '';
   if (!image && !rawPrompt) {
-    throw new ApiError(400, 'prompt is required. Send a text description, for example "a golden retriever", or send an image.');
+    throw new ApiError(400, 'prompt is required. Send a text description, for example \"a golden retriever\", or send an image.');
   }
   if (rawPrompt.length > MAX_PROMPT_LENGTH) {
     throw new ApiError(400, `prompt must be ${MAX_PROMPT_LENGTH} characters or fewer.`);
@@ -271,7 +245,7 @@ export function normalizeGenerateOptions(raw: GenerateInput): NormalizedOptions 
   if (raw.relief_style !== undefined && raw.relief_style !== null && raw.relief_style !== '') {
     const value = String(raw.relief_style).trim().toLowerCase();
     if (value !== 'sculpted' && value !== 'flat') {
-      throw new ApiError(400, `relief_style "${String(raw.relief_style)}" is not supported. Use one of: sculpted, flat.`);
+      throw new ApiError(400, `relief_style \"${String(raw.relief_style)}\" is not supported. Use one of: sculpted, flat.`);
     }
     reliefStyle = value;
   }
@@ -284,7 +258,7 @@ export function normalizeGenerateOptions(raw: GenerateInput): NormalizedOptions 
 
   const engine = raw.engine === undefined || raw.engine === null || raw.engine === '' ? 'flagship' : String(raw.engine).trim().toLowerCase();
   if (!VALID_ENGINES.includes(engine)) {
-    throw new ApiError(400, `engine "${String(raw.engine)}" is not supported. Use one of: ${VALID_ENGINES.join(', ')}.`);
+    throw new ApiError(400, `engine \"${String(raw.engine)}\" is not supported. Use one of: ${VALID_ENGINES.join(', ')}.`);
   }
 
   const engineDetail: ModelDetail = engine === 'flagship' ? 'high' : engine === 'balanced' ? 'medium' : 'low';
@@ -292,7 +266,7 @@ export function normalizeGenerateOptions(raw: GenerateInput): NormalizedOptions 
   if (raw.detail !== undefined && raw.detail !== null && raw.detail !== '') {
     const value = String(raw.detail).trim().toLowerCase() as ModelDetail;
     if (!VALID_DETAILS.includes(value)) {
-      throw new ApiError(400, `detail "${String(raw.detail)}" is not supported. Use one of: ${VALID_DETAILS.join(', ')}.`);
+      throw new ApiError(400, `detail \"${String(raw.detail)}\" is not supported. Use one of: ${VALID_DETAILS.join(', ')}.`);
     }
     detail = value;
   }
@@ -301,7 +275,7 @@ export function normalizeGenerateOptions(raw: GenerateInput): NormalizedOptions 
   if (raw.style !== undefined && raw.style !== null && raw.style !== '') {
     const value = String(raw.style).trim().toLowerCase() as ModelStyle;
     if (!VALID_STYLES.includes(value)) {
-      throw new ApiError(400, `style "${String(raw.style)}" is not supported. Use one of: ${VALID_STYLES.join(', ')}.`);
+      throw new ApiError(400, `style \"${String(raw.style)}\" is not supported. Use one of: ${VALID_STYLES.join(', ')}.`);
     }
     style = value;
   }
@@ -336,7 +310,7 @@ export function normalizeFormat(raw: unknown, fallback: ResponseFormat = 'json')
   if (value === 'json' || (OUTPUT_FORMATS as readonly string[]).includes(value)) {
     return value as ResponseFormat;
   }
-  throw new ApiError(400, `format "${raw}" is not supported. Use one of: json, glb, stl, obj, 3mf.`);
+  throw new ApiError(400, `format \"${raw}\" is not supported. Use one of: json, glb, stl, obj, 3mf.`);
 }
 
 function buildSummary(spec: ModelSpec, opts: NormalizedOptions, stats: ModelStats): ModelSummary {
@@ -422,9 +396,7 @@ async function buildArtifact(opts: NormalizedOptions, spec: ModelSpec, format: O
     const stats = computeStats(root);
     let bytes: Uint8Array;
     if (format === 'glb') {
-      const exporter = new GLTFExporter();
-      const result = (await exporter.parseAsync(root, { binary: true, onlyVisible: true })) as ArrayBuffer;
-      bytes = new Uint8Array(result);
+      bytes = encodeGlb(root);
     } else {
       if (spec.family === 'relief' && spec.imageModel && !hasTurnaroundViews(spec.imageModel)) {
         // Image reliefs stand upright in the viewer. Lay them flat for CAD so the image
@@ -459,7 +431,7 @@ export async function generateArtifact(
   options: { recipe?: boolean } = {},
 ): Promise<ModelArtifact> {
   if (!OUTPUT_FORMATS.includes(format)) {
-    throw new ApiError(400, `format "${String(format)}" is not supported. Use one of: ${OUTPUT_FORMATS.join(', ')}.`);
+    throw new ApiError(400, `format \"${String(format)}\" is not supported. Use one of: ${OUTPUT_FORMATS.join(', ')}.`);
   }
   const opts = normalizeGenerateOptions(input);
   const spec = await prepareSpec(opts);

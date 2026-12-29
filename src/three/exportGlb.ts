@@ -1,9 +1,9 @@
 import type { AnimationClip } from 'three';
-import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
 import type { ModelSpec } from '../types';
 import { buildModel, disposeModel } from './procedural';
 import { build3MF, buildBinarySTL, buildOBJ, collectCadTriangles } from './exportCad';
 import { hasTurnaroundViews } from './imageGrid';
+import { encodeGlb } from './glb/encode';
 
 export type ExportFormat = 'GLB' | 'STL' | 'OBJ' | '3MF';
 
@@ -40,8 +40,7 @@ export async function exportModel(spec: ModelSpec, format: ExportFormat): Promis
     const filename = `${slugify(spec.title)}.${format.toLowerCase()}`;
     if (format === 'GLB') {
       const animations = (root.userData.animations as AnimationClip[] | undefined) ?? [];
-      const exporter = new GLTFExporter();
-      const result = (await exporter.parseAsync(root, { binary: true, onlyVisible: true, animations })) as ArrayBuffer;
+      const result = encodeGlb(root, { animations });
       downloadBlob(new Blob([result], { type: 'model/gltf-binary' }), filename);
       return { filename };
     }
