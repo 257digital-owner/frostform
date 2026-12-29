@@ -165,7 +165,9 @@ function openApiDocument(base: string) {
       version: API_VERSION,
       description:
         'Turn text prompts or a reference image into 3D models with the open Frostform procedural engine. Returns model '
-        + 'details or GLB, STL, OBJ and 3MF files. Send an image data URL to build a relief model. No AI service is needed. '
+        + 'details, GLB files or STL, OBJ and 3MF files. Format game returns a static, game-ready GLB: one merged mesh, '
+        + 'welded vertices, vertex colours, box UVs, crease-aware normals and a triangle budget set by polys. '
+        + 'Send an image data URL to build a relief model. No AI service is needed. '
         + 'When FROSTFORM_API_KEY is set, send Authorization: Bearer <key> or X-API-Key: <key>; signed /api/files links '
         + 'work without the header until they expire. MCP download links also carry the signed build recipe, so the file is '
         + 'rebuilt from the recipe if the server restarts, sleeps or drops it from memory.',
@@ -200,10 +202,10 @@ function openApiDocument(base: string) {
           requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/GenerateRequest' } } } },
           responses: {
             '200': {
-              description: 'Model details when format is json, or the model file for glb, stl, obj and 3mf',
+              description: 'Model details when format is json, or the model file for glb, game, stl, obj and 3mf',
               content: {
                 'application/json': { schema: { $ref: '#/components/schemas/ModelSummary' } },
-                'model/gltf-binary': { schema: { type: 'string', format: 'binary' } },
+                'model/gltf-binary': { schema: { type: 'string', format: 'binary', description: 'GLB file for format glb (with rig and clips when the model has them) or format game (one static, simplified mesh).' } },
                 'model/stl': { schema: { type: 'string', format: 'binary' } },
                 'model/obj': { schema: { type: 'string', format: 'binary' } },
                 'model/3mf': { schema: { type: 'string', format: 'binary' } },
@@ -224,6 +226,7 @@ function openApiDocument(base: string) {
             { name: 'title', in: 'query', schema: { type: 'string', maxLength: 80 } },
             { name: 'colors', in: 'query', schema: { type: 'string', description: 'Three hex colors separated by commas, for example e8523f,86251d,ffd166' } },
             { name: 'seed', in: 'query', schema: { type: 'integer', minimum: 0, maximum: 4294967295 } },
+            { name: 'polys', in: 'query', schema: { type: 'integer', minimum: 100, maximum: 200000, default: 10000 }, description: 'Triangle budget for format game (100 to 200000, default 10000).' },
             { name: 'size_mm', in: 'query', schema: { type: 'number', minimum: 10, maximum: 400, default: 100 } },
             { name: 'stretch', in: 'query', schema: { type: 'string', description: 'Per-axis stretch as x,y,z (each 0.25 to 4)' } },
             { name: 'relief_style', in: 'query', schema: { type: 'string', enum: ['sculpted', 'flat'] } },
@@ -231,7 +234,7 @@ function openApiDocument(base: string) {
             { name: 'remove_background', in: 'query', schema: { type: 'boolean', default: true } },
           ],
           responses: {
-            '200': { description: 'Model details when format is json, or the model file for glb, stl, obj and 3mf' },
+            '200': { description: 'Model details when format is json, or the model file for glb, game, stl, obj and 3mf' },
             '400': { description: 'Invalid input', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } },
           },
         },
@@ -271,13 +274,14 @@ function openApiDocument(base: string) {
           anyOf: [{ required: ['prompt'] }, { required: ['image'] }],
           properties: {
             prompt: { type: 'string', minLength: 1, maxLength: 1200, description: 'What to build, for example "a golden retriever". Optional when image is sent.' },
-            format: { type: 'string', enum: formatEnum, default: 'json' },
+            format: { type: 'string', enum: formatEnum, default: 'json', description: 'json returns model details only. glb returns the mesh, materials and any rig clips. game returns one static, merged, simplified game-ready GLB. stl, obj and 3mf return CAD files.' },
             style: { type: 'string', enum: ['realistic', 'cute', 'lowpoly', 'clay', 'scifi'] },
             engine: { type: 'string', enum: ['flagship', 'balanced', 'lowpoly'], default: 'flagship' },
             detail: { type: 'string', enum: ['high', 'medium', 'low'] },
             title: { type: 'string', maxLength: 80 },
             colors: { type: 'array', items: { type: 'string' }, minItems: 3, maxItems: 3, description: 'Primary, secondary and accent hex colors.' },
             seed: { type: 'integer', minimum: 0, maximum: 4294967295 },
+            polys: { type: 'integer', minimum: 100, maximum: 200000, default: 10000, description: "Triangle budget for format 'game' (100 to 200000, default 10000)." },
             image: { type: 'string', description: 'Reference image as a data URL (data:image/png;base64,...) or raw base64. PNG, JPG, WebP, GIF or AVIF, up to 10 MB. Builds a relief model.' },
             relief_style: { type: 'string', enum: ['sculpted', 'flat'], default: 'sculpted', description: 'Image relief look: deep sculpted dome or thin flat plaque.' },
             relief_depth: { type: 'number', minimum: 0.4, maximum: 2, default: 1 },
@@ -458,6 +462,7 @@ export function createFrostformHttpServer(): http.Server {
           title: url.searchParams.get('title') ?? undefined,
           colors: url.searchParams.get('colors') ?? undefined,
           seed: url.searchParams.get('seed') ?? undefined,
+          polys: url.searchParams.get('polys') ?? undefined,
           size_mm: url.searchParams.get('size_mm') ?? undefined,
           stretch: url.searchParams.get('stretch') ?? undefined,
           relief_style: url.searchParams.get('relief_style') ?? undefined,
