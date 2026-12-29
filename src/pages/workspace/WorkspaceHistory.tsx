@@ -5,7 +5,7 @@ import { FamilyGlyph } from '../../components/Brand';
 import { useFocusTrap } from '../../components/a11y';
 import { useApp } from '../../context/AppContext';
 import { RIG_CLIP_INFO, RIG_JOINTS } from '../../three/rig';
-import { slugify } from '../../three/exportGlb';
+import { exportModel, slugify } from '../../three/exportGlb';
 
 interface WorkspaceHistoryProps {
   models: ModelSpec[];
@@ -36,6 +36,7 @@ export function WorkspaceHistory({
   models, selectedId, selectedModel, stats, exporting, exportingFormat, open, onClose, onSelect, onDelete, onExport, onOpenSprites,
 }: WorkspaceHistoryProps) {
   const { showToast } = useApp();
+  const [gameBusy, setGameBusy] = useState(false);
   const [isOverlay, setIsOverlay] = useState(() => (
     typeof window !== 'undefined' && window.matchMedia('(max-width: 1320px)').matches
   ));
@@ -77,6 +78,19 @@ func _ready() -> void:
       showToast(`Godot script copied. It loads ${godotFile} when the scene starts.`, 'success');
     } catch {
       showToast('Clipboard is blocked. Allow clipboard access, then try again.', 'error');
+    }
+  };
+
+  const handleGameExport = async () => {
+    if (gameBusy || exporting) return;
+    setGameBusy(true);
+    try {
+      const { filename, triangles } = await exportModel(selectedModel, 'GAME');
+      showToast(`Downloaded ${filename} (${numberFormatter.format(triangles ?? 0)} triangles, static game mesh).`, 'success');
+    } catch {
+      showToast('Could not build the game mesh. Try another model.', 'error');
+    } finally {
+      setGameBusy(false);
     }
   };
 
@@ -192,6 +206,19 @@ func _ready() -> void:
               ? `Packing ${exportingFormat ?? 'GLB'}…`
               : selectedModel.rig ? 'Download rigged .GLB' : 'Download .GLB'}
           </button>
+          <div className="ws-detail-formats ws-detail-formats--cad">
+            <span>Game ready</span>
+            <div>
+              <button type="button" onClick={handleGameExport} disabled={exporting || gameBusy}>
+                {gameBusy ? 'Building…' : 'Game GLB · 10k'}
+              </button>
+            </div>
+          </div>
+          <p className="ws-cad-note">
+            {selectedModel.rig
+              ? 'Game GLB merges parts into one static, lower-poly mesh with UVs and drops the rig. Use the rigged .GLB to keep the 6 clips.'
+              : 'Game GLB merges parts into one static mesh with a 10,000 triangle budget, vertex colours, UVs and crease-aware normals.'}
+          </p>
           <div className="ws-detail-formats ws-detail-formats--cad">
             <span>CAD &amp; printing</span>
             <div>
