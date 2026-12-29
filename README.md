@@ -31,7 +31,8 @@ API key, and no paid plan.
 - **Image to 3D**: upload a PNG, JPG, WebP or HEIC image. Frostform removes a plain
   background (or keeps the full frame), then builds a solid 3D relief in the image's
   shape and colors. Choose **Sculpted** for a deep dome or **Flat plaque** for a thin
-  keychain-style relief, and set the depth. Print files (STL, 3MF, OBJ) lie flat on the bed.
+  keychain-style relief, and set the depth. Print files (STL, 3MF, OBJ) lie flat on
+  the bed.
 - **Print zone and rescale**: the studio shows a 100 mm print-zone box around the
   model. Set the longest side in millimeters (default 100 mm) and stretch X, Y and Z.
   The preview, the CAD note and every STL, 3MF and OBJ export use the chosen size.
@@ -208,17 +209,24 @@ remove the `headers` block and replace the URL with your own server.
 
 - **Render**: [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/257digital-owner/frostform)
   One click creates a Blueprint from `render.yaml` on Render's free instance type.
-  Or create a **New > Blueprint** in the Render Dashboard and pick the repo;
-  `render.yaml` sets Node.js 26 (`NODE_VERSION`), `npm ci`, `npm start` and the
-  `/api/health` check.
+  Or create a **New > Blueprint** in the Render Dashboard and pick the repo.
+  `render.yaml` defines two services:
+  - `frostform` is the studio, a static site at `https://frostform.onrender.com`.
+    Render runs `npm ci && npm run build`, publishes `dist/`, rewrites every
+    path to `/index.html` so deep links and reloads work, caches `/assets/*`,
+    and sets `VITE_API_URL` to the API service.
+  - `frostform-api` is the REST API and remote MCP server at
+    `https://frostform-api.onrender.com`. Render runs `npm ci` and `npm start`,
+    checks `/api/health`, sets Node.js 26 (`NODE_VERSION`), and sets
+    `FROSTFORM_SITE_URL` to the studio URL.
   For a service created before Node.js 26 was set in `render.yaml`, open the
   service in Render, go to **Environment**, set `NODE_VERSION` to `26`, save,
   then click **Manual Deploy > Deploy latest commit**. Blueprint sync also
   applies the new value.
   After the redeploy, check that `/api/health` returns `200` and its `node`
   field starts with `v26.`.
-  Hosted endpoint: `https://frostform-api.onrender.com` (REST API and remote MCP).
-  The hosted endpoint requires `FROSTFORM_API_KEY` for `/api/*` and `/mcp`.
+  The API service requires `FROSTFORM_API_KEY` for `/api/*` and `/mcp`.
+  Blueprint sync does not set this key; add it in the Render dashboard.
   `/api/health` and `/api/openapi.json` stay open.
 - **Docker**: `docker build -t frostform-api .` then
   `docker run -p 8787:8787 frostform-api`.
@@ -228,10 +236,11 @@ remove the `headers` block and replace the URL with your own server.
 | `PORT` | `8787` | HTTP port. |
 | `HOST` | `0.0.0.0` | Interface to listen on. |
 | `FROSTFORM_API_KEY` | not set | Optional. When set, `/api/*` and `/mcp` require `Authorization: Bearer <key>` or `X-API-Key: <key>`. |
-| `FROSTFORM_SITE_URL` | `https://257digital-owner.github.io/frostform` | Studio URL used in links returned to agents. |
+| `VITE_API_URL` | `http://localhost:8787` (in the studio code) | Studio build: API base URL for the API & MCP page. `render.yaml` sets it to `https://frostform-api.onrender.com` for the Render static site; the GitHub Pages workflow sets the same value. |
+| `FROSTFORM_SITE_URL` | `https://257digital-owner.github.io/frostform` | Studio URL used in links returned to agents. `render.yaml` sets it to `https://frostform.onrender.com` for the API service. |
 | `FROSTFORM_CORS_ORIGIN` | `*` | Browser origin allowed to call the API. |
 | `FROSTFORM_OUTPUT_DIR` | system temp folder `frostform` | Local stdio MCP: folder for saved files. |
-| `NODE_VERSION` | `26` (Render Blueprint) | Node.js version that Render installs. `render.yaml` sets `26`; for an existing service set it in the Render dashboard and redeploy. |
+| `NODE_VERSION` | `26` (Render Blueprint) | Node.js version that Render installs for both services in `render.yaml`: the studio static site and the API service. `render.yaml` sets `26`; for an existing service set it in the Render dashboard and redeploy. |
 
 Server code lives in `server/`: `engine.ts` (Node wrapper around `src/three`),
 `image.ts` (headless image decoding with Sharp), `recipe.ts` (compact build
@@ -297,7 +306,7 @@ src/
   three/               procedural engine, rigs, sprite renderer, GLB export
 server/                Node REST API and MCP server (stdio and HTTP)
 scripts/api-check.mjs  Self-contained REST API and MCP checks (npm test)
-render.yaml            Render Blueprint for the API service
+render.yaml            Render Blueprint for the studio static site and the API service
 Dockerfile             Container image for the API service
 ```
 
