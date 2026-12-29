@@ -10,8 +10,8 @@ import type { ImageModelData, ModelDetail, ModelRescale, ModelStyle, ReliefStyle
  *
  * Text recipes are a small JSON object. Image recipes store the analyzed pixel
  * grid: the depth/mask plane is lossless, so STL, OBJ and 3MF exports match the
- * original bytes. GLB links also store colors as an indexed palette (6 bits per
- * channel when it fits, then fewer bits) to keep the URL short.
+ * original bytes. GLB and game GLB links also store colors as an indexed palette
+ * (6 bits per channel when it fits, then fewer bits) to keep the URL short.
  */
 
 export interface RecipeRelief {
@@ -30,6 +30,8 @@ export interface RecipeMeta {
   seed: number;
   relief?: RecipeRelief;
   rescale?: ModelRescale;
+  /** Triangle budget for the game-ready GLB format. */
+  polys?: number;
   expiresAt: number;
 }
 
@@ -174,6 +176,7 @@ export function encodeRecipe(meta: RecipeMeta, image: ImageModelData | undefined
   };
   if (meta.relief) base.rl = { s: meta.relief.style, d: meta.relief.depth };
   if (meta.rescale) base.rs = { m: meta.rescale.sizeMm, x: meta.rescale.x, y: meta.rescale.y, z: meta.rescale.z };
+  if (meta.polys !== undefined) base.pl = meta.polys;
   if (!image) return JSON.stringify(base);
 
   const bitsList = withColors ? COLOR_BITS : [0];
@@ -229,6 +232,11 @@ export function decodeRecipe(token: string): DecodedRecipe {
     if (values.some((v) => typeof v !== 'number' || !Number.isFinite(v))) throw new Error('download link recipe rescale is not valid.');
     rescale = { sizeMm: rescaleRaw.m as number, x: rescaleRaw.x as number, y: rescaleRaw.y as number, z: rescaleRaw.z as number };
   }
+  let polys: number | undefined;
+  if (data.pl !== undefined) {
+    if (!isIntegerInRange(data.pl, 100, 200000)) throw new Error('download link recipe poly budget is not valid.');
+    polys = data.pl;
+  }
   if (typeof data.x !== 'number' || !Number.isFinite(data.x)) throw new Error('download link recipe expiry is not valid.');
   if (data.x * 1000 < Date.now()) throw new Error('download link has expired. Generate the model again.');
 
@@ -243,6 +251,7 @@ export function decodeRecipe(token: string): DecodedRecipe {
     seed: data.sd as number,
     relief,
     rescale,
+    polys,
     expiresAt: data.x,
   };
   if (!isIntegerInRange(meta.seed, 0, 4294967295)) throw new Error('download link recipe seed is not valid.');
