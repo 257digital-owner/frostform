@@ -6,7 +6,8 @@
  * so an edge collapse picks the position that adds the least shape error.
  * Open boundaries are kept in place: boundary loops only collapse along their
  * own edges, and a perpendicular constraint plane preserves their outline.
- * Collapses that would flip or flatten neighbouring triangles are rejected.
+ * Collapses that would flip, flatten or duplicate neighbouring triangles are
+ * rejected, so closed shells stay closed and no face is emitted twice.
  */
 
 export interface DecimateInput {
@@ -18,6 +19,12 @@ export interface DecimateInput {
   indices: ArrayLike<number>;
   /** Stop when the mesh has this many triangles or fewer. */
   targetTriangles: number;
+  /**
+   * Keep at least this many triangles in each connected part (capped by the
+   * part's own size), so small details do not collapse into shards.
+   * Default 0 (no floor).
+   */
+  minComponentTriangles?: number;
 }
 
 export interface DecimateOutput {
@@ -152,6 +159,51 @@ export function decimateMesh(input: DecimateInput, targetTriangles: number): Dec
   for (let i = 0; i < triangleCount * 3; i++) tri[i] = input.indices[i];
   let aliveTriangles = triangleCount;
 
+  // Connected parts (shells) and their triangle floor. Collapses stop at the
+  // floor, so a tiny part keeps enough triangles to hold its shape.
+  const minComponent = Math.max(0, Math.floor(input.minComponentTriangles ?? 0));
+  const compOf = new Int32Array(vertexCount).fill(-1);
+  const compAlive: number[] = [];
+  const compFloor: number[] = [];
+  if (minComponent > 0) {
+    const parent = new Int32Array(vertexCount);
+    for (let v = 0; v < vertexCount; v++) parent[v] = v;
+    const find = (start: number): number => {
+      let root = start;
+      while (parent[root] !== root) root = parent[root];
+      let v = start;
+      while (parent[v] !== root) {
+        const next = parent[v];
+        parent[v] = root;
+        v = next;
+      }
+      return root;
+    };
+    for (let t = 0; t < triangleCount; t++) {
+      const ra = find(tri[t * 3]);
+      const rb = find(tri[t * 3 + 1]);
+      const rc = find(tri[t * 3 + 2]);
+      if (rb !== ra) parent[rb] = ra;
+      if (rc !== ra) parent[rc] = ra;
+    }
+    const idByRoot = new Map<number, number>();
+    for (let t = 0; t < triangleCount; t++) {
+      const root = find(tri[t * 3]);
+      let id = idByRoot.get(root);
+      if (id === undefined) {
+        id = compAlive.length;
+        idByRoot.set(root, id);
+        compAlive.push(0);
+      }
+      compAlive[id] += 1;
+    }
+    for (let id = 0; id < compAlive.length; id++) compFloor.push(Math.min(compAlive[id], minComponent));
+    for (let v = 0; v < vertexCount; v++) {
+      const id = idByRoot.get(find(v));
+      if (id !== undefined) compOf[v] = id;
+    }
+  }
+
   // Triangles and neighbour sets per vertex. Dead triangles are removed from
   // these lists during compaction of a collapse, so they stay small.
   const vTris: number[][] = Array.from({ length: vertexCount }, () => []);
@@ -263,7 +315,11 @@ export function decimateMesh(input: DecimateInput, targetTriangles: number): Dec
     return true;
   }
 
-  /** Rejects collapses that flip, fold or flatten a neighbouring triangle. */
+  /**
+   * Rejects collapses that flip, fold or flatten a neighbouring triangle, or
+   * that would leave two triangles on the same three vertices (for example a
+   * closed shell folding into a flat two-triangle pillow).
+   */
   function trianglesSurviveCollapse(a: number, b: number, px: number, py: number, pz: number): boolean {
     const check = (list: number[], moving: number, other: number): boolean => {
       for (let idx = 0; idx < list.length; idx++) {
@@ -319,6 +375,36 @@ export function decimateMesh(input: DecimateInput, targetTriangles: number): Dec
       }
       return true;
     };
+
+    // Merging a and b turns a triangle (b, x, y) into (a, x, y). Reject the
+    // collapse when (a, x, y) already exists, so the two faces never coincide.
+    const pairKey = (x: number, y: number): string => (x < y ? `${x},${y}` : `${y},${x}`);
+    const keptPairs = new Set<string>();
+    for (const t of vTris[a]) {
+      if (!triAlive[t]) continue;
+      const i0 = tri[t * 3];
+      const i1 = tri[t * 3 + 1];
+      const i2 = tri[t * 3 + 2];
+      if (i0 === b || i1 === b || i2 === b) continue;
+      if (i0 === a) keptPairs.add(pairKey(i1, i2));
+      else if (i1 === a) keptPairs.add(pairKey(i0, i2));
+      else keptPairs.add(pairKey(i0, i1));
+    }
+    if (keptPairs.size > 0) {
+      for (const t of vTris[b]) {
+        if (!triAlive[t]) continue;
+        const i0 = tri[t * 3];
+        const i1 = tri[t * 3 + 1];
+        const i2 = tri[t * 3 + 2];
+        if (i0 === a || i1 === a || i2 === a) continue;
+        let key: string;
+        if (i0 === b) key = pairKey(i1, i2);
+        else if (i1 === b) key = pairKey(i0, i2);
+        else key = pairKey(i0, i1);
+        if (keptPairs.has(key)) return false;
+      }
+    }
+
     return check(vTris[a], a, b) && check(vTris[b], b, a);
   }
 
@@ -474,6 +560,8 @@ export function decimateMesh(input: DecimateInput, targetTriangles: number): Dec
     }
 
     const moved: number[] = [];
+    const comp = compOf[a];
+    let killed = 0;
     for (const t of vTris[b]) {
       if (!triAlive[t]) continue;
       const i0 = tri[t * 3];
@@ -482,6 +570,7 @@ export function decimateMesh(input: DecimateInput, targetTriangles: number): Dec
       if (i0 === a || i1 === a || i2 === a) {
         triAlive[t] = 0;
         aliveTriangles -= 1;
+        killed += 1;
         continue;
       }
       if (i0 === b) tri[t * 3] = a;
@@ -489,6 +578,7 @@ export function decimateMesh(input: DecimateInput, targetTriangles: number): Dec
       else tri[t * 3 + 2] = a;
       moved.push(t);
     }
+    if (comp >= 0) compAlive[comp] -= killed;
 
     // Rebuild adjacency around the surviving vertex from live triangles.
     const touched = new Set<number>();
@@ -538,6 +628,8 @@ export function decimateMesh(input: DecimateInput, targetTriangles: number): Dec
     const { a, b } = candidate;
     if (!alive[a] || !alive[b] || version[a] !== candidate.va || version[b] !== candidate.vb) continue;
     if (!adj[a].has(b) || !boundaryEdgeAllowed(a, b)) continue;
+    const comp = compOf[a];
+    if (comp >= 0 && compAlive[comp] <= compFloor[comp]) continue;
     if (!trianglesSurviveCollapse(a, b, candidate.px, candidate.py, candidate.pz)) continue;
     collapse(candidate);
     if (aliveTriangles <= target) break;
@@ -547,13 +639,25 @@ export function decimateMesh(input: DecimateInput, targetTriangles: number): Dec
     }
   }
 
-  // Compact surviving vertices and triangles.
+  // Compact surviving vertices and triangles, dropping any duplicate or
+  // collapsed face that was already present in the input.
   const remap = new Int32Array(vertexCount).fill(-1);
+  const seenFaces = new Set<string>();
   const outPositions: number[] = [];
   const outColors: number[] = [];
   const outIndices: number[] = [];
   for (let t = 0; t < triangleCount; t++) {
     if (!triAlive[t]) continue;
+    const v0 = tri[t * 3];
+    const v1 = tri[t * 3 + 1];
+    const v2 = tri[t * 3 + 2];
+    if (v0 === v1 || v1 === v2 || v0 === v2) continue;
+    const lo = Math.min(v0, v1, v2);
+    const hi = Math.max(v0, v1, v2);
+    const mid = v0 + v1 + v2 - lo - hi;
+    const faceKey = `${lo},${mid},${hi}`;
+    if (seenFaces.has(faceKey)) continue;
+    seenFaces.add(faceKey);
     for (let k = 0; k < 3; k++) {
       const v = tri[t * 3 + k];
       let mapped = remap[v];
