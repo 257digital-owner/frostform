@@ -86,6 +86,29 @@ function restartLink(urlString) {
   const path = `/api/files/${id}/${encodedName}?r=${encodeURIComponent(recipe)}&t=${encodeURIComponent(token)}`;
   return { path, recipe, id, encodedName, expiresAt, token, u };
 }
+/** Reads the glTF JSON chunk of a GLB to count triangles, meshes and attributes. */
+function parseGlbInfo(buf) {
+  const info = { magic: buf.length > 20 && buf.subarray(0, 4).toString('latin1') === 'glTF', triangles: 0, meshes: 0, nodes: 0, materials: 0, attributes: [] };
+  if (!info.magic) return info;
+  const jsonLength = buf.readUInt32LE(12);
+  const doc = JSON.parse(buf.subarray(20, 20 + jsonLength).toString('utf8'));
+  info.meshes = (doc.meshes ?? []).length;
+  info.nodes = (doc.nodes ?? []).length;
+  info.materials = (doc.materials ?? []).length;
+  const attrs = new Set();
+  for (const mesh of doc.meshes ?? []) {
+    for (const prim of mesh.primitives ?? []) {
+      for (const key of Object.keys(prim.attributes ?? {})) attrs.add(key);
+      const indexAccessor = prim.indices !== undefined ? doc.accessors?.[prim.indices] : null;
+      const positionAccessor = prim.attributes?.POSITION !== undefined ? doc.accessors?.[prim.attributes.POSITION] : null;
+      if (indexAccessor) info.triangles += Math.floor(indexAccessor.count / 3);
+      else if (positionAccessor) info.triangles += Math.floor(positionAccessor.count / 3);
+    }
+  }
+  info.attributes = [...attrs];
+  return info;
+}
+
 const post = (urlPath, body, headers = {}) =>
   req(urlPath, { method: 'POST', headers: { ...jsonHdr, ...headers }, body: JSON.stringify(body) });
 
@@ -284,6 +307,13 @@ try {
       'openapi lists image and relief fields',
       openapiRes.status === 200 && openapiText.includes('"image"') && openapiText.includes('relief_style') && openapiText.includes('size_mm'),
     );
+    const familiesRes = await req('/api/families', { headers: auth });
+    const families = await familiesRes.json().catch(() => null);
+    check(
+      '/api/families lists the game format',
+      familiesRes.status === 200 && Array.isArray(families?.formats) && families.formats.some((f) => f.id === 'game' && f.mime === 'model/gltf-binary'),
+      JSON.stringify(families?.formats?.map((f) => f.id) ?? null),
+    );
 
     // ---- REST: image input and relief options ----
     const defaultRes = await post('/api/generate', { image: dataUrl }, auth);
@@ -337,8 +367,42 @@ try {
     const getBounds = getBuf.length > 84 ? stlBounds(getBuf) : { size: [] };
     check('GET /api/generate STL uses size_mm (80 mm)', getRes.status === 200 && Math.max(...(getBounds.size.length ? getBounds.size : [0])) === 80, JSON.stringify(getBounds.size));
 
+    // ---- REST: game-ready GLB ----
+    const gameRes = await post('/api/generate', { prompt: 'a golden retriever', format: 'game', polys: 2500, title: 'Game Check' }, auth);
+    const gameBuf = Buffer.from(await gameRes.arrayBuffer());
+    const gameInfo = parseGlbInfo(gameBuf);
+    check(
+      'REST game export returns a game GLB file',
+      gameRes.status === 200 && gameRes.headers.get('content-type')?.includes('gltf-binary') && gameInfo.magic && gameRes.headers.get('x-frostform-file') === 'game-check-game.glb',
+      `${gameRes.status} ${gameRes.headers.get('x-frostform-file')} ${gameBuf.length} bytes`,
+    );
+    check(
+      'game GLB is one merged mesh within the triangle budget',
+      gameInfo.triangles > 100 && gameInfo.triangles <= 2500 && gameInfo.meshes === 1 && gameInfo.nodes <= 2,
+      `${gameInfo.triangles} tris, ${gameInfo.meshes} mesh, ${gameInfo.materials} materials`,
+    );
+    check(
+      'game GLB has normals, UVs and vertex colours',
+      ['POSITION', 'NORMAL', 'TEXCOORD_0', 'COLOR_0'].every((key) => gameInfo.attributes.includes(key)),
+      gameInfo.attributes.join(', '),
+    );
+    check(
+      'game GLB header triangle count matches the file',
+      Number(gameRes.headers.get('x-frostform-triangles')) === gameInfo.triangles,
+      `${gameRes.headers.get('x-frostform-triangles')} vs ${gameInfo.triangles}`,
+    );
+    const gameDefaultRes = await post('/api/generate', { prompt: 'a golden retriever', format: 'game' }, auth);
+    const gameDefaultInfo = parseGlbInfo(Buffer.from(await gameDefaultRes.arrayBuffer()));
+    check(
+      'game format defaults to a 10,000 triangle budget',
+      gameDefaultRes.status === 200 && gameDefaultInfo.triangles > 2500 && gameDefaultInfo.triangles <= 10000,
+      `${gameDefaultInfo.triangles} tris`,
+    );
+
     // ---- REST: input validation ----
     check('bad image returns 400', (await post('/api/generate', { image: 'not-an-image' }, auth)).status === 400);
+    check('polys out of range returns 400', (await post('/api/generate', { prompt: 'a golden retriever', format: 'game', polys: 50 }, auth)).status === 400);
+    check('non-integer polys returns 400', (await post('/api/generate', { prompt: 'a golden retriever', format: 'game', polys: 1200.5 }, auth)).status === 400);
     check('bad relief_style returns 400', (await post('/api/generate', { ...opts, relief_style: 'deep' }, auth)).status === 400);
     check('relief_depth out of range returns 400', (await post('/api/generate', { ...opts, relief_depth: 9 }, auth)).status === 400);
     check('size_mm out of range returns 400', (await post('/api/generate', { ...opts, size_mm: 5 }, auth)).status === 400);
@@ -355,6 +419,12 @@ try {
     const imageKeys = ['image', 'relief_style', 'relief_depth', 'remove_background', 'size_mm', 'stretch'];
     check('MCP generate schema has image and relief options', imageKeys.every((k) => genProps.includes(k)), genProps.join(', '));
     check('MCP preview schema has image and relief options', imageKeys.every((k) => prevProps.includes(k)), prevProps.join(', '));
+    const genTool = tools.find((t) => t.name === 'frostform_generate_model');
+    check(
+      'MCP generate schema has the game format and polys budget',
+      genProps.includes('polys') && JSON.stringify(genTool?.inputSchema?.properties?.format?.enum ?? []).includes('game'),
+      `polys: ${genProps.includes('polys')}`,
+    );
 
     // ---- MCP: preview and generate with an image ----
     const preview = await mcp('tools/call', { name: 'frostform_preview_model', arguments: opts });
@@ -416,6 +486,23 @@ try {
       check('image GLB recipe fits a short URL', glbRestarted.recipe.length > 0 && glbRestarted.recipe.length < 7000, `${glbRestarted.recipe.length} chars`);
     } else {
       check('signed link rebuilds the GLB after a restart (unknown file id)', false, 'no URL');
+    }
+
+    const mcpGame = await mcp('tools/call', { name: 'frostform_generate_model', arguments: { prompt: 'a golden retriever', format: 'game', polys: 1800 } });
+    const gameUrl = (mcpGame.data?.result?.content?.[0]?.text ?? '').match(/https?:\/\/\S+\/api\/files\/\S+/)?.[0];
+    if (gameUrl) {
+      const gameRestarted = restartLink(gameUrl);
+      const gameResRebuilt = await req(gameRestarted.path);
+      const gameRebuiltBuf = Buffer.from(await gameResRebuilt.arrayBuffer());
+      const gameRebuiltInfo = parseGlbInfo(gameRebuiltBuf);
+      check(
+        'game GLB recipe rebuilds a game mesh with the same budget',
+        gameResRebuilt.status === 200 && gameRebuiltInfo.magic && gameRebuiltInfo.triangles <= 1800 && gameRebuiltInfo.meshes === 1 && gameRebuiltInfo.attributes.includes('TEXCOORD_0'),
+        `${gameResRebuilt.status} ${gameRebuiltInfo.triangles} tris, ${gameRebuiltBuf.length} bytes`,
+      );
+      check('game GLB recipe fits a short URL', gameRestarted.recipe.length > 0 && gameRestarted.recipe.length < 2000, `${gameRestarted.recipe.length} chars`);
+    } else {
+      check('game GLB recipe rebuilds a game mesh with the same budget', false, 'no URL');
     }
 
     const textGen = await mcp('tools/call', { name: 'frostform_generate_model', arguments: { prompt: 'a golden retriever' } });
