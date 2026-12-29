@@ -4,12 +4,13 @@ import { buildModel, disposeModel } from './procedural';
 import { build3MF, buildBinarySTL, buildOBJ, collectCadTriangles } from './exportCad';
 import { hasTurnaroundViews } from './imageGrid';
 import { encodeGlb } from './glb/encode';
+import { buildGameReadyMesh } from './gameMesh';
 
-export type ExportFormat = 'GLB' | 'STL' | 'OBJ' | '3MF';
+export type ExportFormat = 'GLB' | 'GAME' | 'STL' | 'OBJ' | '3MF';
 
 export const CAD_FORMATS: ExportFormat[] = ['STL', '3MF', 'OBJ'];
 
-const EXPORT_FORMATS: ExportFormat[] = ['GLB', 'STL', 'OBJ', '3MF'];
+const EXPORT_FORMATS: ExportFormat[] = ['GLB', 'GAME', 'STL', 'OBJ', '3MF'];
 
 export function isExportFormat(value: string): value is ExportFormat {
   return (EXPORT_FORMATS as string[]).includes(value);
@@ -33,10 +34,28 @@ function downloadBlob(blob: Blob, filename: string): void {
   window.setTimeout(() => URL.revokeObjectURL(url), 2500);
 }
 
-export async function exportModel(spec: ModelSpec, format: ExportFormat): Promise<{ filename: string }> {
+export async function exportModel(
+  spec: ModelSpec,
+  format: ExportFormat,
+  options: { triangleBudget?: number } = {},
+): Promise<{ filename: string; triangles?: number }> {
   const root = buildModel(spec);
   root.updateMatrixWorld(true);
   try {
+    if (format === 'GAME') {
+      const filename = `${slugify(spec.title)}-game.glb`;
+      const game = buildGameReadyMesh(root, { triangleBudget: options.triangleBudget });
+      try {
+        const result = encodeGlb(game.mesh);
+        downloadBlob(new Blob([result], { type: 'model/gltf-binary' }), filename);
+        return { filename, triangles: game.stats.triangles };
+      } finally {
+        game.mesh.geometry.dispose();
+        const materials = Array.isArray(game.mesh.material) ? game.mesh.material : [game.mesh.material];
+        materials.forEach((material) => material.dispose());
+      }
+    }
+
     const filename = `${slugify(spec.title)}.${format.toLowerCase()}`;
     if (format === 'GLB') {
       const animations = (root.userData.animations as AnimationClip[] | undefined) ?? [];

@@ -200,6 +200,16 @@ function compileMesh(mesh: THREE.Mesh, state: SceneState): number | null {
     });
   }
 
+  const uvAttribute = geometry.getAttribute('uv');
+  if (uvAttribute && uvAttribute.count === vertexCount && uvAttribute.itemSize === 2) {
+    sharedAttributes.TEXCOORD_0 = state.binary.addAccessor(attributeFloats(uvAttribute), {
+      componentType: GLB_FLOAT,
+      type: 'VEC2',
+      count: vertexCount,
+      target: GLB_ARRAY_BUFFER,
+    });
+  }
+
   const colorAttribute = geometry.getAttribute('color');
   let colorAccessor: number | undefined;
   if (
