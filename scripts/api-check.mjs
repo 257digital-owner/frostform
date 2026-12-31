@@ -465,7 +465,7 @@ try {
     const gameInfo = parseGlbInfo(gameBuf);
     check(
       'REST game export returns a game GLB file',
-      gameRes.status === 200 && gameRes.headers.get('x-frostform-file') === 'game-check-game.glb',
+      gameRes.status === 200 && gameRes.headers.get('content-type')?.includes('gltf-binary') && gameInfo.magic && gameRes.headers.get('x-frostform-file') === 'game-check-game.glb',
       `${gameRes.status} ${gameRes.headers.get('x-frostform-file')} ${gameBuf.length} bytes`,
     );
     check(
