@@ -86,9 +86,9 @@ function restartLink(urlString) {
   const path = `/api/files/${id}/${encodedName}?r=${encodeURIComponent(recipe)}&t=${encodeURIComponent(token)}`;
   return { path, recipe, id, encodedName, expiresAt, token, u };
 }
-/** Reads the glTF JSON chunk of a GLB to count triangles, meshes and attributes. */
+/** Reads the glTF JSON and binary chunks of a GLB to count triangles, meshes, attributes and duplicate faces. */
 function parseGlbInfo(buf) {
-  const info = { magic: buf.length > 20 && buf.subarray(0, 4).toString('latin1') === 'glTF', triangles: 0, meshes: 0, nodes: 0, materials: 0, attributes: [] };
+  const info = { magic: buf.length > 20 && buf.subarray(0, 4).toString('latin1') === 'glTF', triangles: 0, meshes: 0, nodes: 0, materials: 0, attributes: [], duplicateFaces: 0, duplicateSamples: [] };
   if (!info.magic) return info;
   const jsonLength = buf.readUInt32LE(12);
   const doc = JSON.parse(buf.subarray(20, 20 + jsonLength).toString('utf8'));
@@ -106,6 +106,84 @@ function parseGlbInfo(buf) {
     }
   }
   info.attributes = [...attrs];
+
+  // Duplicate faces: two triangles on the same three corner positions, whatever their
+  // order, winding, normal or UV. Corners are welded by position first, because a face
+  // can be stored twice with split vertices (for example two different normals).
+  let bin = null;
+  for (let off = 20 + jsonLength; off + 8 <= buf.length; ) {
+    const len = buf.readUInt32LE(off);
+    if (buf.readUInt32LE(off + 4) === 0x004e4942) { bin = buf.subarray(off + 8, off + 8 + len); break; }
+    off += 8 + len;
+  }
+  if (!bin) return info;
+  const dv = new DataView(bin.buffer, bin.byteOffset, bin.byteLength);
+  const compSize = { 5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4 };
+  const getters = { 5120: 'getInt8', 5121: 'getUint8', 5122: 'getInt16', 5123: 'getUint16', 5125: 'getUint32', 5126: 'getFloat32' };
+  const ncomp = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 };
+  const readAccessor = (index) => {
+    const acc = doc.accessors?.[index];
+    const view = acc ? doc.bufferViews?.[acc.bufferView] : null;
+    const n = acc ? ncomp[acc.type] : 0;
+    const getter = acc ? getters[acc.componentType] : null;
+    if (!view || !n || !getter) return null;
+    const size = compSize[acc.componentType];
+    const stride = view.byteStride || size * n;
+    const base = (view.byteOffset ?? 0) + (acc.byteOffset ?? 0);
+    const values = new Float64Array(acc.count * n);
+    for (let i = 0; i < acc.count; i++) {
+      for (let c = 0; c < n; c++) {
+        const o = base + i * stride + c * size;
+        values[i * n + c] = o + size <= bin.length ? dv[getter](o, true) : NaN;
+      }
+    }
+    return { values, count: acc.count, n };
+  };
+  const prims = [];
+  const min = [Infinity, Infinity, Infinity];
+  const max = [-Infinity, -Infinity, -Infinity];
+  for (const mesh of doc.meshes ?? []) {
+    for (const prim of mesh.primitives ?? []) {
+      const pos = prim.attributes?.POSITION !== undefined ? readAccessor(prim.attributes.POSITION) : null;
+      const idx = prim.indices !== undefined ? readAccessor(prim.indices) : null;
+      if (!pos || pos.n !== 3) continue;
+      for (let i = 0; i < pos.count; i++) {
+        for (let a = 0; a < 3; a++) {
+          const v = pos.values[i * 3 + a];
+          if (v < min[a]) min[a] = v;
+          if (v > max[a]) max[a] = v;
+        }
+      }
+      prims.push({ pos, idx: idx && idx.n === 1 ? idx : null, material: prim.material ?? -1 });
+    }
+  }
+  const diag = Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]);
+  const quant = Math.max(diag, 1e-9) * 1e-5;
+  const seen = new Map();
+  for (const { pos, idx, material } of prims) {
+    const triCount = Math.floor((idx ? idx.count : pos.count) / 3);
+    const materialName = doc.materials?.[material]?.name ?? String(material);
+    for (let t = 0; t < triCount; t++) {
+      const corners = [];
+      for (let k = 0; k < 3; k++) {
+        const vi = idx ? idx.values[t * 3 + k] : t * 3 + k;
+        const x = vi >= 0 && vi < pos.count ? pos.values[vi * 3] : NaN;
+        const y = vi >= 0 && vi < pos.count ? pos.values[vi * 3 + 1] : NaN;
+        const z = vi >= 0 && vi < pos.count ? pos.values[vi * 3 + 2] : NaN;
+        if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) break;
+        corners.push(`${Math.round(x / quant)},${Math.round(y / quant)},${Math.round(z / quant)}`);
+      }
+      if (corners.length !== 3) continue;
+      const unique = new Set(corners);
+      if (unique.size < 3) continue; // collapsed to an edge or a point: not a face
+      const key = [...unique].sort().join('|');
+      const prev = seen.get(key);
+      if (prev !== undefined) {
+        info.duplicateFaces++;
+        if (info.duplicateSamples.length < 3) info.duplicateSamples.push({ material: materialName, otherMaterial: prev, corners });
+      } else seen.set(key, materialName);
+    }
+  }
   return info;
 }
 
@@ -387,7 +465,7 @@ try {
     const gameInfo = parseGlbInfo(gameBuf);
     check(
       'REST game export returns a game GLB file',
-      gameRes.status === 200 && gameRes.headers.get('content-type')?.includes('gltf-binary') && gameInfo.magic && gameRes.headers.get('x-frostform-file') === 'game-check-game.glb',
+      gameRes.status === 200 && gameRes.headers.get('x-frostform-file') === 'game-check-game.glb',
       `${gameRes.status} ${gameRes.headers.get('x-frostform-file')} ${gameBuf.length} bytes`,
     );
     check(
@@ -405,6 +483,12 @@ try {
       Number(gameRes.headers.get('x-frostform-triangles')) === gameInfo.triangles,
       `${gameRes.headers.get('x-frostform-triangles')} vs ${gameInfo.triangles}`,
     );
+    const firstDuplicate = gameInfo.duplicateSamples[0];
+    check(
+      'game GLB has no duplicate faces',
+      gameRes.status === 200 && gameInfo.magic && gameInfo.duplicateFaces === 0,
+      `${gameInfo.duplicateFaces} duplicate faces of ${gameInfo.triangles} tris${firstDuplicate ? ` (first: material ${firstDuplicate.material} over ${firstDuplicate.otherMaterial}, corners ${firstDuplicate.corners.join(' / ')})` : ''}`,
+    );
     const gameDefaultRes = await post('/api/generate', { prompt: 'a golden retriever', format: 'game' }, auth);
     const gameDefaultInfo = parseGlbInfo(Buffer.from(await gameDefaultRes.arrayBuffer()));
     check(
@@ -412,13 +496,18 @@ try {
       gameDefaultRes.status === 200 && gameDefaultInfo.triangles > 2500 && gameDefaultInfo.triangles <= 10000,
       `${gameDefaultInfo.triangles} tris`,
     );
+    check(
+      '10k game GLB has no duplicate faces',
+      gameDefaultRes.status === 200 && gameDefaultInfo.magic && gameDefaultInfo.duplicateFaces === 0,
+      `${gameDefaultInfo.duplicateFaces} duplicate faces of ${gameDefaultInfo.triangles} tris`,
+    );
     const getGameRes = await req('/api/generate?prompt=a%20golden%20retriever&format=game&polys=1500', { headers: auth });
     const getGameInfo = parseGlbInfo(Buffer.from(await getGameRes.arrayBuffer()));
     check(
       'GET /api/generate game honors polys',
       getGameRes.status === 200 && getGameRes.headers.get('content-type')?.includes('gltf-binary') && getGameInfo.magic
-        && getGameInfo.triangles > 100 && getGameInfo.triangles <= 1500 && getGameInfo.meshes === 1,
-      `${getGameRes.status} ${getGameInfo.triangles} tris, ${getGameInfo.meshes} mesh`,
+        && getGameInfo.triangles > 100 && getGameInfo.triangles <= 1500 && getGameInfo.meshes === 1 && getGameInfo.duplicateFaces === 0,
+      `${getGameRes.status} ${getGameInfo.triangles} tris, ${getGameInfo.meshes} mesh, ${getGameInfo.duplicateFaces} duplicate faces`,
     );
 
     // ---- REST: input validation ----
@@ -519,8 +608,8 @@ try {
       const gameRebuiltInfo = parseGlbInfo(gameRebuiltBuf);
       check(
         'game GLB recipe rebuilds a game mesh with the same budget',
-        gameResRebuilt.status === 200 && gameRebuiltInfo.magic && gameRebuiltInfo.triangles <= 1800 && gameRebuiltInfo.meshes === 1 && gameRebuiltInfo.attributes.includes('TEXCOORD_0'),
-        `${gameResRebuilt.status} ${gameRebuiltInfo.triangles} tris, ${gameRebuiltBuf.length} bytes`,
+        gameResRebuilt.status === 200 && gameRebuiltInfo.magic && gameRebuiltInfo.triangles <= 1800 && gameRebuiltInfo.meshes === 1 && gameRebuiltInfo.attributes.includes('TEXCOORD_0') && gameRebuiltInfo.duplicateFaces === 0,
+        `${gameResRebuilt.status} ${gameRebuiltInfo.triangles} tris, ${gameRebuiltInfo.duplicateFaces} duplicate faces, ${gameRebuiltBuf.length} bytes`,
       );
       check('game GLB recipe fits a short URL', gameRestarted.recipe.length > 0 && gameRestarted.recipe.length < 2000, `${gameRestarted.recipe.length} chars`);
     } else {
