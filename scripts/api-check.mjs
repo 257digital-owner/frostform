@@ -501,6 +501,14 @@ try {
       gameDefaultRes.status === 200 && gameDefaultInfo.magic && gameDefaultInfo.duplicateFaces === 0,
       `${gameDefaultInfo.duplicateFaces} duplicate faces of ${gameDefaultInfo.triangles} tris`,
     );
+    const buggyRes = await post('/api/generate', { prompt: 'a realistic race car with a large rear spoiler, low profile tires and twin chrome exhausts', format: 'game', polys: 10000 }, auth);
+    const buggyInfo = parseGlbInfo(Buffer.from(await buggyRes.arrayBuffer()));
+    const buggyDuplicate = buggyInfo.duplicateSamples[0];
+    check(
+      'Trail Buggy 10k game GLB has no duplicate faces',
+      buggyRes.status === 200 && buggyInfo.magic && buggyInfo.triangles <= 10000 && buggyInfo.duplicateFaces === 0,
+      `${buggyInfo.duplicateFaces} duplicate faces of ${buggyInfo.triangles} tris${buggyDuplicate ? ` (first: material ${buggyDuplicate.material} over ${buggyDuplicate.otherMaterial}, corners ${buggyDuplicate.corners.join(' / ')})` : ''}`,
+    );
     const getGameRes = await req('/api/generate?prompt=a%20golden%20retriever&format=game&polys=1500', { headers: auth });
     const getGameInfo = parseGlbInfo(Buffer.from(await getGameRes.arrayBuffer()));
     check(
