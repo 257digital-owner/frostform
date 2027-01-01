@@ -82,8 +82,8 @@ export function MenuDrawer() {
   };
 
   const productLinks = [
-    { label: '3D Agent', note: 'Chat from idea, photo, or sketch', icon: <Sparkles size={18} />, to: '/workspace' },
-    { label: 'Image to 3D', note: 'Turn colors and shapes into a 3D model', icon: <ImageIcon size={18} />, to: '/workspace' },
+    { label: '3D Agent', note: 'Chat from idea, photo, or sketch', icon: <Sparkles size={18} />, to: '/workspace?mode=agent' },
+    { label: 'Image to 3D', note: 'Turn colors and shapes into a 3D model', icon: <ImageIcon size={18} />, to: '/workspace?mode=image' },
     { label: 'Text to 3D', note: 'Describe it, generate it', icon: <Box size={18} />, to: '/workspace' },
     { label: 'Sprite & Rig Studio', note: 'Rigged characters, sprite sheets and GLB', icon: <Film size={18} />, to: '/workspace?mode=sprite' },
     { label: 'Print preview', note: 'Mesh checklist and export tips', icon: <Printer size={18} />, to: '/#3d-printing' },
