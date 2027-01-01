@@ -134,27 +134,27 @@ export function gridSizeFor(width: number, height: number, maxGrid = 128): { col
   return { cols, rows };
 }
 
-/** Keep the largest 4-connected filled region and drop stray bits and floating pieces. */
-function largestIsland(source: Uint8Array, cols: number, rows: number): { keep: Uint8Array; size: number } {
+/** Label every 4-connected filled region: labels[i] is its region id, or -1 when empty. */
+function filledRegions(source: Uint8Array, cols: number, rows: number): { labels: Int32Array; sizes: number[] } {
   const total = cols * rows;
-  const visited = new Uint8Array(total);
-  const island = new Int32Array(total);
-  const largest = new Int32Array(total);
-  let largestSize = 0;
+  const labels = new Int32Array(total).fill(-1);
+  const sizes: number[] = [];
+  const queue = new Int32Array(total);
   for (let start = 0; start < total; start++) {
-    if (!source[start] || visited[start]) continue;
+    if (!source[start] || labels[start] !== -1) continue;
+    const id = sizes.length;
     let h = 0;
     let t = 0;
-    island[t++] = start;
-    visited[start] = 1;
+    queue[t++] = start;
+    labels[start] = id;
     while (h < t) {
-      const i = island[h++];
+      const i = queue[h++];
       const r = Math.floor(i / cols);
       const c = i - r * cols;
       const tryAdd = (j: number) => {
-        if (source[j] && !visited[j]) {
-          visited[j] = 1;
-          island[t++] = j;
+        if (source[j] && labels[j] === -1) {
+          labels[j] = id;
+          queue[t++] = j;
         }
       };
       if (c > 0) tryAdd(i - 1);
@@ -162,14 +162,49 @@ function largestIsland(source: Uint8Array, cols: number, rows: number): { keep: 
       if (r > 0) tryAdd(i - cols);
       if (r < rows - 1) tryAdd(i + cols);
     }
-    if (t > largestSize) {
-      largestSize = t;
-      largest.set(island.subarray(0, t));
+    sizes.push(t);
+  }
+  return { labels, sizes };
+}
+
+/** Keep the largest 4-connected filled region and drop stray bits and floating pieces. */
+function largestIsland(source: Uint8Array, cols: number, rows: number): { keep: Uint8Array; size: number } {
+  const total = cols * rows;
+  const { labels, sizes } = filledRegions(source, cols, rows);
+  let best = -1;
+  let largestSize = 0;
+  for (let id = 0; id < sizes.length; id++) {
+    if (sizes[id] > largestSize) {
+      largestSize = sizes[id];
+      best = id;
     }
   }
   const keep = new Uint8Array(total);
-  for (let k = 0; k < largestSize; k++) keep[largest[k]] = 1;
+  for (let i = 0; i < total; i++) if (labels[i] === best) keep[i] = 1;
   return { keep, size: largestSize };
+}
+
+/**
+ * Keep every solid part of a learned subject mask: the largest region plus each separate
+ * region that is at least 6% of its size. A person with a held item, a set of model pieces
+ * or a roof floating above a building stays whole; stray specks and soft halo noise go.
+ */
+function subjectParts(source: Uint8Array, cols: number, rows: number): { keep: Uint8Array; size: number } {
+  const total = cols * rows;
+  const { labels, sizes } = filledRegions(source, cols, rows);
+  let largestSize = 0;
+  for (const s of sizes) if (s > largestSize) largestSize = s;
+  const minSize = Math.max(8, largestSize * 0.06);
+  const keep = new Uint8Array(total);
+  let size = 0;
+  for (let i = 0; i < total; i++) {
+    const id = labels[i];
+    if (id >= 0 && sizes[id] >= minSize) {
+      keep[i] = 1;
+      size += 1;
+    }
+  }
+  return { keep, size };
 }
 
 /**
@@ -198,13 +233,15 @@ export function buildImageModel(
   let cutout = false;
 
   // A learned subject mask is tried first for opaque photos: it finds the main object
-  // even on busy or cluttered backgrounds where colour rules cannot. Empty masks
-  // (no subject found) and near-full masks fall through to the colour-based path.
+  // even on busy or cluttered backgrounds where colour rules cannot. Every solid part of
+  // the cut-out is kept (for example a detached roof, wing or held item), not only the
+  // largest piece. Empty masks (no subject found) and near-full masks fall through to the
+  // colour-based path.
   let learnedCut = false;
   if (removeBackground && !hasAlpha && subjectMask && subjectMask.length === total) {
     const candidates = new Uint8Array(total);
     for (let i = 0; i < total; i++) candidates[i] = subjectMask[i] >= 110 ? 1 : 0;
-    const { keep, size } = largestIsland(candidates, cols, rows);
+    const { keep, size } = subjectParts(candidates, cols, rows);
     const fgRatio = size / total;
     if (fgRatio > 0.03 && fgRatio < 0.92) {
       cutout = true;
