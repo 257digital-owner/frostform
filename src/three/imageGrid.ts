@@ -134,12 +134,58 @@ export function gridSizeFor(width: number, height: number, maxGrid = 128): { col
   return { cols, rows };
 }
 
+/** Keep the largest 4-connected filled region and drop stray bits and floating pieces. */
+function largestIsland(source: Uint8Array, cols: number, rows: number): { keep: Uint8Array; size: number } {
+  const total = cols * rows;
+  const visited = new Uint8Array(total);
+  const island = new Int32Array(total);
+  const largest = new Int32Array(total);
+  let largestSize = 0;
+  for (let start = 0; start < total; start++) {
+    if (!source[start] || visited[start]) continue;
+    let h = 0;
+    let t = 0;
+    island[t++] = start;
+    visited[start] = 1;
+    while (h < t) {
+      const i = island[h++];
+      const r = Math.floor(i / cols);
+      const c = i - r * cols;
+      const tryAdd = (j: number) => {
+        if (source[j] && !visited[j]) {
+          visited[j] = 1;
+          island[t++] = j;
+        }
+      };
+      if (c > 0) tryAdd(i - 1);
+      if (c < cols - 1) tryAdd(i + 1);
+      if (r > 0) tryAdd(i - cols);
+      if (r < rows - 1) tryAdd(i + cols);
+    }
+    if (t > largestSize) {
+      largestSize = t;
+      largest.set(island.subarray(0, t));
+    }
+  }
+  const keep = new Uint8Array(total);
+  for (let k = 0; k < largestSize; k++) keep[largest[k]] = 1;
+  return { keep, size: largestSize };
+}
+
 /**
  * Turn the image grid into data for the solid 3D relief model.
  * Each cell stores its color and a depth value (0 = no geometry).
  * Transparent images keep their alpha silhouette; flat-color backgrounds are removed.
+ * `subjectMask` (optional, cols x rows, 0..255) is a learned cut-out of the main
+ * subject such as the on-device U-2-Netp mask; it is used before the colour flood.
  */
-export function buildImageModel(px: PixelData, cols: number, rows: number, removeBackground = true): ImageModelData {
+export function buildImageModel(
+  px: PixelData,
+  cols: number,
+  rows: number,
+  removeBackground = true,
+  subjectMask?: Uint8Array,
+): ImageModelData {
   const total = cols * rows;
 
   let transparent = 0;
@@ -151,9 +197,27 @@ export function buildImageModel(px: PixelData, cols: number, rows: number, remov
   const mask = new Uint8Array(total);
   let cutout = false;
 
+  // A learned subject mask is tried first for opaque photos: it finds the main object
+  // even on busy or cluttered backgrounds where colour rules cannot. Empty masks
+  // (no subject found) and near-full masks fall through to the colour-based path.
+  let learnedCut = false;
+  if (removeBackground && !hasAlpha && subjectMask && subjectMask.length === total) {
+    const candidates = new Uint8Array(total);
+    for (let i = 0; i < total; i++) candidates[i] = subjectMask[i] >= 110 ? 1 : 0;
+    const { keep, size } = largestIsland(candidates, cols, rows);
+    const fgRatio = size / total;
+    if (fgRatio > 0.03 && fgRatio < 0.92) {
+      cutout = true;
+      mask.set(keep);
+      learnedCut = true;
+    }
+  }
+
   if (!removeBackground) {
     // Keep the whole rectangle so the image frame, margins and aspect stay intact.
     mask.fill(1);
+  } else if (learnedCut) {
+    // The learned mask is already in place.
   } else if (hasAlpha) {
     cutout = true;
     for (let i = 0; i < total; i++) mask[i] = px[i * 4 + 3] >= 110 ? 1 : 0;
@@ -245,39 +309,9 @@ export function buildImageModel(px: PixelData, cols: number, rows: number, remov
       // Keep the largest solid foreground part only: sparkles, stray pixels and
       // detached pieces of the background are dropped, so the relief never shows
       // floating shards next to the subject.
-      const visited = new Uint8Array(total);
-      const island = new Int32Array(total);
-      const largest = new Int32Array(total);
-      let largestSize = 0;
-      for (let start = 0; start < total; start++) {
-        if (reached[start] || visited[start]) continue;
-        let h = 0;
-        let t = 0;
-        island[t++] = start;
-        visited[start] = 1;
-        while (h < t) {
-          const i = island[h++];
-          const r = Math.floor(i / cols);
-          const c = i - r * cols;
-          const tryAdd = (j: number) => {
-            if (!reached[j] && !visited[j]) {
-              visited[j] = 1;
-              island[t++] = j;
-            }
-          };
-          if (c > 0) tryAdd(i - 1);
-          if (c < cols - 1) tryAdd(i + 1);
-          if (r > 0) tryAdd(i - cols);
-          if (r < rows - 1) tryAdd(i + cols);
-        }
-        if (t > largestSize) {
-          largestSize = t;
-          largest.set(island.subarray(0, t));
-        }
-      }
-      const keep = new Uint8Array(total);
-      for (let k = 0; k < largestSize; k++) keep[largest[k]] = 1;
-      const kept = largestSize;
+      const candidates = new Uint8Array(total);
+      for (let i = 0; i < total; i++) candidates[i] = reached[i] ? 0 : 1;
+      const { keep, size: kept } = largestIsland(candidates, cols, rows);
       const fgRatio = kept / total;
       // A clean silhouette has a compact outline and a clear (if sometimes pastel)
       // colour edge against the removed backdrop. Ragged cuts through a busy scene,

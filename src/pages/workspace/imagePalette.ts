@@ -1,5 +1,6 @@
 import type { ImageModelData } from '../../types';
 import { buildImageModel, gridSizeFor, makeImagePalette } from '../../three/imageGrid';
+import { segmentSubject, SUBJECT_MASK_SIZE } from './subjectCutout';
 
 export type ImageViewKind = 'front' | 'side' | 'back';
 
@@ -13,6 +14,8 @@ export interface ImageInput {
   model: ImageModelData;
   /** Crisp 720 px copy kept in memory so re-analysis never reads the lossy preview data URL. */
   source?: HTMLCanvasElement;
+  /** Learned subject cut-out (320 x 320 alpha) from the on-device model, when available. */
+  subjectMask?: Uint8Array;
 }
 
 export interface ImageInputs {
@@ -125,12 +128,39 @@ async function decodeUpload(file: File): Promise<{ img: HTMLImageElement; origin
   }
 }
 
+/** Box-filter the square subject mask onto the cols x rows analysis grid. */
+function resizeSubjectMask(mask: Uint8Array, cols: number, rows: number): Uint8Array {
+  const side = SUBJECT_MASK_SIZE;
+  if (mask.length !== side * side) return new Uint8Array(0);
+  const out = new Uint8Array(cols * rows);
+  for (let r = 0; r < rows; r++) {
+    const y0 = Math.floor((r * side) / rows);
+    const y1 = Math.max(y0 + 1, Math.floor(((r + 1) * side) / rows));
+    for (let c = 0; c < cols; c++) {
+      const x0 = Math.floor((c * side) / cols);
+      const x1 = Math.max(x0 + 1, Math.floor(((c + 1) * side) / cols));
+      let sum = 0;
+      let count = 0;
+      for (let y = y0; y < y1; y++) {
+        const row = y * side;
+        for (let x = x0; x < x1; x++) {
+          sum += mask[row + x];
+          count += 1;
+        }
+      }
+      out[r * cols + c] = count ? Math.round(sum / count) : 0;
+    }
+  }
+  return out;
+}
+
 function analyzeImage(
   source: CanvasImageSource,
   width: number,
   height: number,
   maxGrid = IMAGE_GRID_MAX,
   removeBackground = true,
+  subjectMask?: Uint8Array | null,
 ): ImageModelData {
   const { cols, rows } = gridSizeFor(width, height, maxGrid);
   const work = document.createElement('canvas');
@@ -142,7 +172,8 @@ function analyzeImage(
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(source, 0, 0, cols, rows);
   const px = ctx.getImageData(0, 0, cols, rows).data;
-  return buildImageModel(px, cols, rows, removeBackground);
+  const gridMask = subjectMask ? resizeSubjectMask(subjectMask, cols, rows) : undefined;
+  return buildImageModel(px, cols, rows, removeBackground, gridMask);
 }
 
 export function imageTitleFromName(name: string, turnaround = false): string {
@@ -201,6 +232,10 @@ export async function readImageFile(
     throw new Error('This image could not be processed. Try a PNG, JPG or WebP file.');
   }
 
+  // Find the main subject with the on-device cut-out model. Null when the model is
+  // not available (for example offline); the colour-based mask is used then.
+  const subjectMask = await segmentSubject(canvas);
+
   const sample = document.createElement('canvas');
   sample.width = 56;
   sample.height = 56;
@@ -211,7 +246,7 @@ export async function readImageFile(
   try {
     sampleCtx.drawImage(canvas, 0, 0, 56, 56);
     colors = makeImagePalette(sampleCtx.getImageData(0, 0, 56, 56).data);
-    model = analyzeImage(canvas, img.width, img.height, options.maxGrid, options.removeBackground ?? true);
+    model = analyzeImage(canvas, img.width, img.height, options.maxGrid, options.removeBackground ?? true, subjectMask);
   } catch {
     throw new Error('This image could not be processed. Try a PNG, JPG or WebP file.');
   }
@@ -225,6 +260,7 @@ export async function readImageFile(
     colors,
     model,
     source: canvas,
+    subjectMask: subjectMask ?? undefined,
   };
 }
 
@@ -300,7 +336,7 @@ export async function reanalyzeImage(
   options: { maxGrid?: number; removeBackground?: boolean } = {},
 ): Promise<ImageModelData> {
   const source = input.source ?? await loadImage(input.dataUrl);
-  return analyzeImage(source, input.width, input.height, options.maxGrid, options.removeBackground ?? true);
+  return analyzeImage(source, input.width, input.height, options.maxGrid, options.removeBackground ?? true, input.subjectMask);
 }
 
 export function formatBytes(bytes: number): string {
