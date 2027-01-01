@@ -366,7 +366,7 @@ export const FOOTER_GROUPS = [
     title: 'CREATE',
     links: [
       { label: 'Text to 3D Model', to: '/workspace' },
-      { label: 'Image to 3D Model', to: '/workspace' },
+      { label: 'Image to 3D Model', to: '/workspace?mode=image' },
       { label: 'Sprite & Rig Studio', to: '/workspace?mode=sprite' },
       { label: 'Sample Gallery', to: '/discover' },
     ],
