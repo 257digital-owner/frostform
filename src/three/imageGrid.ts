@@ -158,19 +158,12 @@ export function buildImageModel(px: PixelData, cols: number, rows: number, remov
     cutout = true;
     for (let i = 0; i < total; i++) mask[i] = px[i * 4 + 3] >= 110 ? 1 : 0;
   } else {
-    // Flood-fill the background from the border, stepping through smoothly changing colors.
-    // This handles flat white backdrops, soft gradients and studio renders alike.
-    const reached = new Uint8Array(total);
-    const queue = new Int32Array(total);
-    let head = 0;
-    let tail = 0;
-    const seed = (i: number) => {
-      if (reached[i]) return;
-      reached[i] = 1;
-      queue[tail++] = i;
-    };
-    // Adaptive tolerance from the border colors: flat backdrops stay tight, noisy or
-    // gradient backdrops get more room so the whole background is removed.
+    // Remove a plain or soft-gradient backdrop by flooding from the border through
+    // smoothly changing colours. A sudden colour edge stops the flood, so the subject
+    // keeps its white or pale parts whole: the colour step stays small (6), because a
+    // wider step lets the flood creep across soft edges into white or cream parts such
+    // as snow caps and awning stripes. Busy photos and ragged silhouettes fail the
+    // outline checks and keep the full frame, so the relief stays clean.
     let sumR = 0;
     let sumG = 0;
     let sumB = 0;
@@ -194,82 +187,130 @@ export function buildImageModel(px: PixelData, cols: number, rows: number, remov
     const meanG = borderCount ? sumG / borderCount : 0;
     const meanB = borderCount ? sumB / borderCount : 0;
     let spread = 0;
+    let near = 0;
     walkBorder((o) => {
-      spread += Math.hypot(px[o] - meanR, px[o + 1] - meanG, px[o + 2] - meanB);
+      const d = Math.hypot(px[o] - meanR, px[o + 1] - meanG, px[o + 2] - meanB);
+      spread += d;
+      if (d <= 28) near += 1;
     });
-    if (borderCount) spread /= borderCount;
-    const TOLERANCE = Math.max(20, Math.min(52, 18 + spread * 1.5));
-    const borderNearWhite = meanR + meanG + meanB > 690;
-
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        if (r === 0 || c === 0 || r === rows - 1 || c === cols - 1) seed(r * cols + c);
-      }
+    if (borderCount) {
+      spread /= borderCount;
+      near /= borderCount;
     }
-    while (head < tail) {
-      const i = queue[head++];
-      const r = Math.floor(i / cols);
-      const c = i - r * cols;
-      const o = i * 4;
-      const pr = px[o];
-      const pg = px[o + 1];
-      const pb = px[o + 2];
-      const visit = (j: number) => {
-        if (reached[j]) return;
-        const q = j * 4;
-        const qr = px[q];
-        const qg = px[q + 1];
-        const qb = px[q + 2];
-        const dist = Math.hypot(qr - pr, qg - pg, qb - pb);
-        // Pale backdrops can drift darker in a soft shadow; the white rule only
-        // applies to pale, neutral pixels so dark subjects are never eaten.
-        const whiteEdge = borderNearWhite
-          && qr + qg + qb > 630
-          && Math.abs(qr - qg) < 26 && Math.abs(qg - qb) < 26;
-        if (dist <= TOLERANCE || whiteEdge) seed(j);
+    // A border with many unrelated colours (a busy scene) is not a backdrop.
+    const coherentBorder = borderCount > 0 && spread <= 65 && near >= 0.15;
+    if (coherentBorder) {
+      const STEP = 6;
+      const SEED_TOLERANCE = 30;
+      const reached = new Uint8Array(total);
+      const queue = new Int32Array(total);
+      let head = 0;
+      let tail = 0;
+      const seed = (i: number) => {
+        if (reached[i]) return;
+        const o = i * 4;
+        if (Math.hypot(px[o] - meanR, px[o + 1] - meanG, px[o + 2] - meanB) <= SEED_TOLERANCE) {
+          reached[i] = 1;
+          queue[tail++] = i;
+        }
       };
-      if (c > 0) visit(i - 1);
-      if (c < cols - 1) visit(i + 1);
-      if (r > 0) visit(i - cols);
-      if (r < rows - 1) visit(i + cols);
-    }
-
-    // Keep solid foreground islands and drop sparkles or stray pixels.
-    const visited = new Uint8Array(total);
-    const island = new Int32Array(total);
-    const keep = new Uint8Array(total);
-    const minIsland = Math.max(8, Math.round(total * 0.012));
-    let kept = 0;
-    for (let start = 0; start < total; start++) {
-      if (reached[start] || visited[start]) continue;
-      let h = 0;
-      let t = 0;
-      island[t++] = start;
-      visited[start] = 1;
-      while (h < t) {
-        const i = island[h++];
+      for (let c = 0; c < cols; c++) {
+        seed(c);
+        seed((rows - 1) * cols + c);
+      }
+      for (let r = 0; r < rows; r++) {
+        seed(r * cols);
+        seed(r * cols + cols - 1);
+      }
+      while (head < tail) {
+        const i = queue[head++];
         const r = Math.floor(i / cols);
         const c = i - r * cols;
-        const tryAdd = (j: number) => {
-          if (!reached[j] && !visited[j]) {
-            visited[j] = 1;
-            island[t++] = j;
+        const o = i * 4;
+        const visit = (j: number) => {
+          if (reached[j]) return;
+          const q = j * 4;
+          const d = Math.hypot(px[q] - px[o], px[q + 1] - px[o + 1], px[q + 2] - px[o + 2]);
+          if (d <= STEP) {
+            reached[j] = 1;
+            queue[tail++] = j;
           }
         };
-        if (c > 0) tryAdd(i - 1);
-        if (c < cols - 1) tryAdd(i + 1);
-        if (r > 0) tryAdd(i - cols);
-        if (r < rows - 1) tryAdd(i + cols);
+        if (c > 0) visit(i - 1);
+        if (c < cols - 1) visit(i + 1);
+        if (r > 0) visit(i - cols);
+        if (r < rows - 1) visit(i + cols);
       }
-      if (t >= minIsland) {
-        for (let k = 0; k < t; k++) keep[island[k]] = 1;
-        kept += t;
+
+      // Keep the largest solid foreground part only: sparkles, stray pixels and
+      // detached pieces of the background are dropped, so the relief never shows
+      // floating shards next to the subject.
+      const visited = new Uint8Array(total);
+      const island = new Int32Array(total);
+      const largest = new Int32Array(total);
+      let largestSize = 0;
+      for (let start = 0; start < total; start++) {
+        if (reached[start] || visited[start]) continue;
+        let h = 0;
+        let t = 0;
+        island[t++] = start;
+        visited[start] = 1;
+        while (h < t) {
+          const i = island[h++];
+          const r = Math.floor(i / cols);
+          const c = i - r * cols;
+          const tryAdd = (j: number) => {
+            if (!reached[j] && !visited[j]) {
+              visited[j] = 1;
+              island[t++] = j;
+            }
+          };
+          if (c > 0) tryAdd(i - 1);
+          if (c < cols - 1) tryAdd(i + 1);
+          if (r > 0) tryAdd(i - cols);
+          if (r < rows - 1) tryAdd(i + cols);
+        }
+        if (t > largestSize) {
+          largestSize = t;
+          largest.set(island.subarray(0, t));
+        }
       }
-    }
-    const fgRatio = kept / total;
-    if (fgRatio > 0.06 && fgRatio < 0.9) {
-      cutout = true;
-      mask.set(keep);
+      const keep = new Uint8Array(total);
+      for (let k = 0; k < largestSize; k++) keep[largest[k]] = 1;
+      const kept = largestSize;
+      const fgRatio = kept / total;
+      // A clean silhouette has a compact outline and a clear (if sometimes pastel)
+      // colour edge against the removed backdrop. Ragged cuts through a busy scene,
+      // and floods that leaked into the subject, fail these checks.
+      let perimeter = 0;
+      let edgeContrast = 0;
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const i = r * cols + c;
+          if (!keep[i]) continue;
+          const o = i * 4;
+          const edge = (j: number) => {
+            if (keep[j]) return;
+            perimeter += 1;
+            const q = j * 4;
+            edgeContrast += Math.hypot(px[q] - px[o], px[q + 1] - px[o + 1], px[q + 2] - px[o + 2]);
+          };
+          if (c > 0) edge(i - 1);
+          if (c < cols - 1) edge(i + 1);
+          if (r > 0) edge(i - cols);
+          if (r < rows - 1) edge(i + cols);
+        }
+      }
+      const outline = perimeter / Math.sqrt(Math.max(1, kept));
+      const contrast = perimeter ? edgeContrast / perimeter : 0;
+      // A flood that stalls in a busy photo leaves a large fuzzy halo behind (over 60%
+      // of the frame) or a faint edge; both keep the full frame instead.
+      if (fgRatio > 0.04 && fgRatio < 0.62 && outline <= 10.5 && contrast >= 22) {
+        cutout = true;
+        mask.set(keep);
+      } else {
+        mask.fill(1);
+      }
     } else {
       mask.fill(1);
     }

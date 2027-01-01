@@ -11,6 +11,8 @@ export interface ImageInput {
   height: number;
   colors: [string, string, string];
   model: ImageModelData;
+  /** Crisp 720 px copy kept in memory so re-analysis never reads the lossy preview data URL. */
+  source?: HTMLCanvasElement;
 }
 
 export interface ImageInputs {
@@ -222,6 +224,7 @@ export async function readImageFile(
     height: img.height,
     colors,
     model,
+    source: canvas,
   };
 }
 
@@ -248,9 +251,7 @@ export async function readTurnaroundSheet(
 ): Promise<ImageInputs | null> {
   if (file.size === 0) throw new Error('That image file is empty.');
   if (file.size > MAX_FILE_BYTES) throw new Error('That image is larger than 20 MB.');
-  if (!isLikelyImage(file)) {
-    throw new Error('Please choose an image file (PNG, JPG, WebP, GIF or HEIC).');
-  }
+  if (!isLikelyImage(file)) throw new Error('Please choose an image file (PNG, JPG, WebP, GIF or HEIC).');
   const { img } = await decodeUpload(file);
   if (!img.width || !img.height) throw new Error('This image has no visible size.');
   const aspect = img.width / img.height;
@@ -289,13 +290,17 @@ export async function readTurnaroundSheet(
   return result;
 }
 
-/** Re-run the mask and depth grid from the stored preview image after an option change. */
+/**
+ * Re-run the mask and depth grid after an option change or at a larger grid for the
+ * build. Uses the crisp decoded copy: the preview data URL is lossy (WebP/JPEG) and
+ * its compression noise softens edges, which made the mask eat white or pale parts.
+ */
 export async function reanalyzeImage(
   input: ImageInput,
   options: { maxGrid?: number; removeBackground?: boolean } = {},
 ): Promise<ImageModelData> {
-  const img = await loadImage(input.dataUrl);
-  return analyzeImage(img, img.width || input.width, img.height || input.height, options.maxGrid, options.removeBackground ?? true);
+  const source = input.source ?? await loadImage(input.dataUrl);
+  return analyzeImage(source, input.width, input.height, options.maxGrid, options.removeBackground ?? true);
 }
 
 export function formatBytes(bytes: number): string {
